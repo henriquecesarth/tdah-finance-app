@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { toCents } from '../src/domain/financialCore.ts'
 import {
   parseModelTransaction,
   TransactionInterpretationError,
@@ -349,4 +350,114 @@ test('falha do provedor não expõe secret, header ou corpo em resposta ou log',
   assert.equal((body.error as { code: string }).code, 'provider_unavailable')
   assert.doesNotMatch(serialized, /gsk_|authorization|bearer/i)
   assert.deepEqual(logEntries, [])
+})
+
+test('converte valores em formato brasileiro para centavos com R$, ponto e espaço de milhar', async (t) => {
+  const cases: Array<{
+    label: string
+    phrase: string
+    modelAmount: number
+    expectedCents: bigint
+  }> = [
+    {
+      label: '"1.200" -> 120000',
+      phrase: 'Gastei 1.200 reais no mercado',
+      modelAmount: 1200,
+      expectedCents: 120_000n,
+    },
+    {
+      label: '"1.200,50" -> 120050',
+      phrase: 'Gastei 1.200,50 reais no mercado',
+      modelAmount: 1200.5,
+      expectedCents: 120_050n,
+    },
+    {
+      label: '"12.345.678" -> 1234567800',
+      phrase: 'Gastei 12.345.678 reais no mercado',
+      modelAmount: 12_345_678,
+      expectedCents: 1_234_567_800n,
+    },
+    {
+      label: '"2,50" -> 250',
+      phrase: 'Gastei 2,50 reais no mercado',
+      modelAmount: 2.5,
+      expectedCents: 250n,
+    },
+    {
+      label: '"30" -> 3000',
+      phrase: 'Gastei 30 reais no mercado',
+      modelAmount: 30,
+      expectedCents: 3_000n,
+    },
+    {
+      label: '"R$ 1.200" -> 120000',
+      phrase: 'Gastei R$ 1.200 no mercado',
+      modelAmount: 1200,
+      expectedCents: 120_000n,
+    },
+    {
+      label: '"1 200" -> 120000',
+      phrase: 'Gastei 1 200 reais no mercado',
+      modelAmount: 1200,
+      expectedCents: 120_000n,
+    },
+  ]
+
+  for (const scenario of cases) {
+    await t.test(scenario.label, async () => {
+      const { response, body } = await invoke(
+        scenario.phrase,
+        expense({ amount: scenario.modelAmount }),
+      )
+      assert.equal(response.status, 200)
+      assert.equal(toCents(body.amount as number), scenario.expectedCents)
+    })
+  }
+})
+
+test('pede confirmação para valores com ponto ambíguo sem adivinhar', async (t) => {
+  const ambiguousCases: Array<{
+    label: string
+    phrase: string
+    modelAmount: number
+  }> = [
+    {
+      label: '"1.5" pede confirmação',
+      phrase: 'Gastei 1.5 reais no mercado',
+      modelAmount: 1.5,
+    },
+    {
+      label: '"10.99" pede confirmação',
+      phrase: 'Gastei 10.99 reais no mercado',
+      modelAmount: 10.99,
+    },
+    {
+      label: '"0.500" pede confirmação',
+      phrase: 'Gastei 0.500 reais no mercado',
+      modelAmount: 500,
+    },
+    {
+      label: '"1,200.50" pede confirmação',
+      phrase: 'Gastei 1,200.50 reais no mercado',
+      modelAmount: 1200.5,
+    },
+    {
+      label: '"50 ou 1.5" pede confirmação',
+      phrase: 'Gastei 50 ou 1.5 reais no mercado',
+      modelAmount: 50,
+    },
+  ]
+
+  for (const scenario of ambiguousCases) {
+    await t.test(scenario.label, async () => {
+      const { response, body } = await invoke(
+        scenario.phrase,
+        expense({ amount: scenario.modelAmount }),
+      )
+      assert.equal(response.status, 422)
+      const error = body.error as { code: string; fields: string[] }
+      assert.equal(error.code, 'confirmation_required')
+      assert.deepEqual(error.fields, ['amount'])
+    })
+  }
 })

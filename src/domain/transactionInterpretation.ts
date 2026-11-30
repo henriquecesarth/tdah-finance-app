@@ -214,25 +214,49 @@ export function parseModelTransaction(rawContent: string): InterpretedTransactio
   return parsed
 }
 
-function parseBrazilianNumber(raw: string): bigint | null {
-  const compact = raw.replace(/\s/g, '')
-  let normalized = compact
+const BRAZILIAN_INTEGER_AMOUNT = /^\d+$/
+const BRAZILIAN_COMMA_DECIMAL_AMOUNT = /^\d+,\d+$/
+const BRAZILIAN_DOT_THOUSANDS_AMOUNT = /^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/
+const BRAZILIAN_SPACE_THOUSANDS_AMOUNT = /^[1-9]\d{0,2}(?:[\t \u00A0\u202F]\d{3})+(?:,\d+)?$/
+const SOURCE_NUMERIC_TOKEN_REGEX =
+  /(?:-\s*(?:r\$\s*)?|r\$\s*-\s*|r\$\s*)?(?:\d{1,3}(?:[\t \u00A0\u202F]\d{3})+(?!\d)(?:[.,]\d+)*|\d+(?:[.,]\d+)*)/gi
 
-  if (compact.includes(',') && compact.includes('.')) {
-    normalized = compact.replace(/\./g, '').replace(',', '.')
-  } else if (compact.includes(',')) {
-    normalized = compact.replace(',', '.')
+function parseBrazilianNumber(raw: string): bigint | null {
+  const trimmed = raw.trim()
+  const prefixMatch = /^(?:([+-])\s*(?:r\$\s*)?|(?:r\$\s*)?([+-])?\s*)(.+)$/i.exec(trimmed)
+  if (!prefixMatch) return null
+
+  const sign = prefixMatch[1] ?? prefixMatch[2] ?? ''
+  const unsigned = prefixMatch[3].trim()
+  let normalizedUnsigned: string
+
+  if (BRAZILIAN_INTEGER_AMOUNT.test(unsigned)) {
+    normalizedUnsigned = unsigned
+  } else if (BRAZILIAN_COMMA_DECIMAL_AMOUNT.test(unsigned)) {
+    normalizedUnsigned = unsigned.replace(',', '.')
+  } else if (BRAZILIAN_DOT_THOUSANDS_AMOUNT.test(unsigned)) {
+    normalizedUnsigned = unsigned.replace(/\./g, '').replace(',', '.')
+  } else if (BRAZILIAN_SPACE_THOUSANDS_AMOUNT.test(unsigned)) {
+    normalizedUnsigned = unsigned.replace(/[\t \u00A0\u202F]+/g, '').replace(',', '.')
+  } else {
+    return null
   }
 
+  const normalized = `${sign}${normalizedUnsigned}`
   const cents = toCents(normalized)
-  return /^-/.test(normalized) || cents !== 0n ? cents : null
+  return sign === '-' || cents !== 0n ? cents : null
 }
 
 function extractSourceAmounts(text: string): bigint[] {
-  const matches = text.match(/-?\s*\d+(?:[.\s]\d{3})*(?:,\d+)?|-?\s*\d+(?:\.\d+)?/g) ?? []
-  const amounts = matches
-    .map((match) => parseBrazilianNumber(match))
-    .filter((value): value is bigint => value !== null)
+  const matches = text.match(SOURCE_NUMERIC_TOKEN_REGEX) ?? []
+  if (matches.length === 0) return []
+
+  const amounts: bigint[] = []
+  for (const match of matches) {
+    const parsed = parseBrazilianNumber(match)
+    if (parsed === null) return []
+    amounts.push(parsed)
+  }
   return [...new Set(amounts)]
 }
 
