@@ -44,7 +44,7 @@ Todas as expressões em `inferTranscriptSignals` passaram a usar fronteiras Unic
 | `99` (app) | `free` *(padrão)* / `survival` *(trabalho)* | Apenas em contexto de app (`"99 22,90"`, `"na 99"`, `"99pop"`). |
 | `farmácia` (`farmacia`) | `survival` | Saúde e medicamentos essenciais. |
 | `mercado` (`supermercado`) | `survival` | Abastecimento básico da casa. |
-| `gasolina` (`combustível`) | Contexto obrigatório (`survival` ou `free`) | `survival` para trabalho; `free` para viagem/lazer; sem contexto pede confirmação (`fields: ['context']`). |
+| `gasolina` (`combustível`) | `survival` *(padrão)* / `free` *(viagem, passeio ou lazer)* | Atualizado na Tarefa 14: sem contexto assume `survival` (deslocamento do dia a dia); `free` apenas com `viagem`, `passeio` ou `lazer`. |
 | `aluguel` | `survival` | Moradia / despesa essencial. |
 | `internet` | `survival` | Serviço essencial / despesa fixa. |
 

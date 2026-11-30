@@ -251,12 +251,29 @@ test('intenção e contexto conflitantes pedem confirmação', async () => {
   )
 
   const ambiguousContext = await invoke(
-    'Gasolina de 100 reais',
-    expense({ amount: 100, description: 'Gasolina' }),
+    'Gastei 45 reais com comida',
+    expense({ amount: 45, description: 'Comida', category: 'free' }),
   )
   assert.equal(ambiguousContext.response.status, 422)
   assert.ok(
     (ambiguousContext.body.error as { fields: string[] }).fields.includes('context'),
+  )
+
+  const defaultFuelSurvival = await invoke(
+    'Gasolina de 100 reais',
+    expense({ amount: 100, description: 'Gasolina', category: 'survival' }),
+  )
+  assert.equal(defaultFuelSurvival.response.status, 200)
+  assert.equal(defaultFuelSurvival.body.category, 'survival')
+
+  const mismatchedFuel = await invoke(
+    'Gasolina de 100 reais',
+    expense({ amount: 100, description: 'Gasolina', category: 'free' }),
+  )
+  assert.equal(mismatchedFuel.response.status, 422)
+  assert.deepEqual(
+    (mismatchedFuel.body.error as { fields: string[] }).fields,
+    ['context'],
   )
 })
 
@@ -636,7 +653,11 @@ test('mapeia vocabulário esperado para cada categoria sem confundir "99" com mo
     { label: 'farmácia -> survival', text: 'farmácia 42', amount: 42, description: 'Farmácia', category: 'survival' },
     { label: 'mercado -> survival', text: 'mercado 180', amount: 180, description: 'Mercado', category: 'survival' },
     { label: 'gasolina trabalho -> survival', text: 'gasolina para ir trabalhar 100', amount: 100, description: 'Gasolina', category: 'survival' },
+    { label: 'gasolina sem contexto -> survival', text: 'gasolina 100', amount: 100, description: 'Gasolina', category: 'survival' },
+    { label: 'combustível sem contexto -> survival', text: 'combustível 150', amount: 150, description: 'Combustível', category: 'survival' },
     { label: 'gasolina viagem -> free', text: 'gasolina para viajar 100', amount: 100, description: 'Gasolina', category: 'free' },
+    { label: 'gasolina passeio -> free', text: 'gasolina pro passeio 80', amount: 80, description: 'Gasolina', category: 'free' },
+    { label: 'gasolina lazer -> free', text: 'gasolina de lazer 90', amount: 90, description: 'Gasolina', category: 'free' },
     { label: 'aluguel -> survival', text: 'aluguel 1.200', amount: 1200, description: 'Aluguel', category: 'survival' },
     { label: 'internet -> survival', text: 'internet 110', amount: 110, description: 'Internet', category: 'survival' },
   ]
@@ -655,15 +676,6 @@ test('mapeia vocabulário esperado para cada categoria sem confundir "99" com mo
       assert.equal(body.category, scenario.category)
     })
   }
-
-  await t.test('gasolina sem contexto continua pedindo confirmação', async () => {
-    const { response, body } = await invoke(
-      'gasolina 100',
-      expense({ amount: 100, description: 'Gasolina', category: 'survival' }),
-    )
-    assert.equal(response.status, 422)
-    assert.deepEqual((body.error as { fields: string[] }).fields, ['context'])
-  })
 })
 
 test('divergência entre frase e resposta do modelo pede confirmação sem sobrescrever', async () => {

@@ -56,8 +56,8 @@ Regras:
 - Renda recebida (ex.: salário, pix recebido, caiu valor, freela, bico, reembolso, depósito recebido, "me pagaram"): intent "log_transaction", type "income", category "extra_income", is_impulse false.
 - Desejo ou compra ainda sendo considerada (ex.: "quero comprar", "tô querendo", "pensando em comprar"): intent "impulse_quarantine", type "expense", is_impulse true.
 - Pergunta se uma compra cabe no orçamento: intent "ask_purchase_decision", type "expense", is_impulse false.
-- Mercado, farmácia/remédio, aluguel, condomínio, internet, contas básicas (luz, água, energia, gás) e deslocamento explícito para trabalho: category "survival".
-- Alimentação fora/delivery (almoço, restaurante, bar, conta do restaurante/bar, café, padaria, lanche, iFood, delivery), Uber/99 avulso, lazer, viagem e compras pessoais: category "free".
+- Mercado, farmácia/remédio, aluguel, condomínio, internet, contas básicas (luz, água, energia, gás), gasolina/combustível do dia a dia (sem viagem, passeio ou lazer) e deslocamento para trabalho: category "survival".
+- Alimentação fora/delivery (almoço, restaurante, bar, conta do restaurante/bar, café, padaria, lanche, iFood, delivery), Uber/99 avulso, gasolina/combustível para viagem/passeio/lazer, lazer, viagem e compras pessoais: category "free".
 - Dinheiro guardado ou enviado para reserva: category "future", type "expense", intent "log_transaction".
 - Nunca invente um valor. Quando não houver valor, use amount 0; a aplicação pedirá confirmação.
 - Nunca calcule saldo, orçamento ou Cota Diária.`
@@ -560,7 +560,7 @@ export function resolveTranscriptAmount(text: string): bigint | null {
   return null
 }
 
-type TranscriptSignals = {
+export type TranscriptSignals = {
   intent?: TransactionIntent
   type?: TransactionType
   category?: BucketCategory
@@ -568,7 +568,7 @@ type TranscriptSignals = {
   amountCents?: bigint
 }
 
-function inferTranscriptSignals(text: string): TranscriptSignals {
+export function inferTranscriptSignals(text: string): TranscriptSignals {
   const normalized = text.toLocaleLowerCase('pt-BR')
   const amountCents = resolveTranscriptAmount(normalized)
   const ambiguous = new Set<ConfirmationField>()
@@ -607,7 +607,12 @@ function inferTranscriptSignals(text: string): TranscriptSignals {
     !hasHospitalityVenue
     && !hasPoteLivre
     && /(?<![\p{L}\p{N}])contas?(?![\p{L}\p{N}])/u.test(normalized)
-  const survival = explicitSurvival || contextualBillSurvival
+  const hasFuelKeyword =
+    /(?<![\p{L}\p{N}])(?:gasolina|combust[íi]vel|etanol|[áa]lcool)(?![\p{L}\p{N}])/u.test(normalized)
+  const hasFuelLeisureContext =
+    /(?<![\p{L}\p{N}])(?:viagem|viajar|fim\s+de\s+semana|passeio|passear|praia|lazer)(?![\p{L}\p{N}])/u.test(normalized)
+  const fuelDefaultSurvival = hasFuelKeyword && !hasFuelLeisureContext
+  const survival = explicitSurvival || contextualBillSurvival || fuelDefaultSurvival
 
   const app99 = hasApp99(normalized)
   const rideHailingFree =
@@ -640,7 +645,7 @@ function inferTranscriptSignals(text: string): TranscriptSignals {
   if (uniqueCategories.length > 1) ambiguous.add('context')
 
   const contextSensitive =
-    /(?<![\p{L}\p{N}])(?:gasolina|combust[íi]vel|etanol|[áa]lcool|comida|transporte)(?![\p{L}\p{N}])/u.test(normalized)
+    /(?<![\p{L}\p{N}])(?:comida|transporte)(?![\p{L}\p{N}])/u.test(normalized)
   if (contextSensitive && uniqueCategories.length === 0) ambiguous.add('context')
 
   return {
