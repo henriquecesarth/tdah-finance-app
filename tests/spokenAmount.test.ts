@@ -117,3 +117,73 @@ test('fluxo completo aceita extenso e desambiguação e rejeita divisão via han
   assert.equal(error.code, 'confirmation_required')
   assert.deepEqual(error.fields, ['amount'])
 })
+
+test('converte centavos coloquiais em dígitos e mistos em parseSpokenAmount', async (t) => {
+  const validCases: Array<[string, bigint]> = [
+    ['1 e 99', 199n],
+    ['sete e 50', 750n],
+    ['7 e cinquenta', 750n],
+    ['7 e 50', 750n],
+    ['35 e 90', 3_590n],
+    ['12 e 5', 1_205n],
+  ]
+
+  for (const [input, expected] of validCases) {
+    await t.test(`"${input}" -> ${expected}`, () => {
+      assert.equal(parseSpokenAmount(input), expected)
+    })
+  }
+
+  for (const invalid of ['12 e 100', 'vinte e 5']) {
+    await t.test(`"${invalid}" -> null`, () => {
+      assert.equal(parseSpokenAmount(invalid), null)
+    })
+  }
+})
+
+test('resolve valores mistos/dígitos em frases com marcador financeiro e rejeita ambíguos', () => {
+  assert.equal(resolveTranscriptAmount('paguei 7 e 50 no café'), 750n)
+  assert.equal(resolveTranscriptAmount('35 e 90 no almoço'), 3_590n)
+  assert.equal(resolveTranscriptAmount('gastei 12 e 5 no pão'), 1_205n)
+  assert.equal(resolveTranscriptAmount('1 e 99'), 199n)
+  assert.equal(resolveTranscriptAmount('sete e 50'), 750n)
+  assert.equal(resolveTranscriptAmount('7 e cinquenta'), 750n)
+
+  assert.equal(resolveTranscriptAmount('comprei 2 e 3 coisas'), null)
+  assert.equal(resolveTranscriptAmount('gastei 30 reais e 2 reais de gorjeta'), null)
+  assert.equal(resolveTranscriptAmount('gastei 12 e 100 no mercado'), null)
+  assert.equal(resolveTranscriptAmount('sala 7 e 50 do bloco'), null)
+})
+
+test('fluxo completo aceita centavos mistos/dígitos e pede confirmação em ambíguos', async () => {
+  const cafe = await invokeParse('paguei 7 e 50 no café', 7.5)
+  assert.equal(cafe.status, 200)
+  assert.equal(cafe.body.amount, 7.5)
+
+  const lunch = await invokeParse('paguei 35 e 90 no almoço', 35.9)
+  assert.equal(lunch.status, 200)
+  assert.equal(lunch.body.amount, 35.9)
+
+  const lunchWithoutVerb = await invokeParse('35 e 90 no almoço', 35.9)
+  assert.equal(lunchWithoutVerb.status, 422)
+  const lunchWithoutVerbError = lunchWithoutVerb.body.error as { code: string; fields: string[] }
+  assert.equal(lunchWithoutVerbError.code, 'confirmation_required')
+  assert.equal(lunchWithoutVerbError.fields.includes('amount'), false)
+  assert.deepEqual(lunchWithoutVerbError.fields, ['intent'])
+
+  const bread = await invokeParse('gastei 12 e 5 no pão', 12.05)
+  assert.equal(bread.status, 200)
+  assert.equal(bread.body.amount, 12.05)
+
+  const countable = await invokeParse('comprei 2 e 3 coisas', 2.03)
+  assert.equal(countable.status, 422)
+  const countableError = countable.body.error as { code: string; fields: string[] }
+  assert.equal(countableError.code, 'confirmation_required')
+  assert.deepEqual(countableError.fields, ['amount'])
+
+  const twoExplicit = await invokeParse('gastei 30 reais e 2 reais de gorjeta', 32)
+  assert.equal(twoExplicit.status, 422)
+  const twoExplicitError = twoExplicit.body.error as { code: string; fields: string[] }
+  assert.equal(twoExplicitError.code, 'confirmation_required')
+  assert.deepEqual(twoExplicitError.fields, ['amount'])
+})

@@ -1,5 +1,5 @@
 import { fromCents, toCents } from './financialCore.ts'
-import { extractSpokenAmountSpans } from './spokenAmount.ts'
+import { extractSpokenAmountSpans, type SpokenAmountSpan } from './spokenAmount.ts'
 import type {
   BucketCategory,
   ParsedTransaction,
@@ -265,6 +265,75 @@ const SPLIT_OR_INSTALLMENT_PATTERN =
 const LARGE_SCALE_WORD_PATTERN =
   /(?<![\p{L}\p{N}])(?:milh(?:ão|ao|ões|oes)|bilh(?:ão|ao|ões|oes)|trilh(?:ão|ao|ões|oes))(?![\p{L}\p{N}])/iu
 
+const FINANCIAL_AMOUNT_CONTEXT_PATTERN =
+  /(?<![\p{L}\p{N}])(?:gastei|gastar|gasto|paguei|pagar|pago|comprei|comprar|compra|abasteci|abastecer|guardei|guardar|reservei|reservar|mandei|mandar|coloquei|colocar|custou|custa|deu|foi|saiu|ficou|passei|pedi|almocei|jantei|tomei|recebi|receber|ganhei|ganhar|vendi|vender|entrou|caiu|depositei|transferi|pensando\s+em\s+comprar|quero\s+comprar|vontade\s+de\s+comprar|quarentena|de\s+olho\s+em|posso|devo|pode|d[áa]\s+para|d[áa]\s+pra|cabe|r\$|reais|real|centavos?|pix|boleto|conta|fatura|cart[ãa]o|d[ée]bito|cr[ée]dito|gorjeta|troco|desconto|taxa|tarifa|multa|juros|aluguel|condom[íi]nio|luz|[áa]gua|energia|internet|g[áa]s|telefone|celular|almo[çc]o|jantar|janta|caf[ée]|lanche|p[ãa]o|padaria|mercado|supermercado|feira|a[çc]ougue|hortifruti|restaurante|bar|pizza|hamb[úu]rguer|a[çc]a[íi]|sorvete|doce|refrigerante|cerveja|ifood|delivery|comida|farm[áa]cia|rem[ée]dio|consulta|exame|dentista|uber|99|t[áa]xi|[ôo]nibus|metr[ôo]|trem|passagem|gasolina|etanol|[áa]lcool|combust[íi]vel|estacionamento|ped[áa]gio|freela|bico|trabalho|sal[áa]rio|renda|extra|reembolso|reserva|poupan[çc]a|futuro|pote|livre|sobreviv[êe]ncia|assinatura|streaming|academia|curso|livro|cinema|ingresso|show|viagem|praia|passeio|lazer|presente|roupa|camisa|cal[çc]a|t[êe]nis|sapato|fone|jogo)(?![\p{L}\p{N}])/iu
+
+const ALLOWED_POST_IMPLICIT_AMOUNT_WORDS = new Set([
+  'no',
+  'na',
+  'nos',
+  'nas',
+  'em',
+  'de',
+  'do',
+  'da',
+  'dos',
+  'das',
+  'com',
+  'por',
+  'para',
+  'pra',
+  'pro',
+  'pros',
+  'pras',
+  'pelo',
+  'pela',
+  'pelos',
+  'pelas',
+  'num',
+  'numa',
+  'ao',
+  'aos',
+  'à',
+  'às',
+  'as',
+  'e',
+  'ou',
+  'mas',
+  'que',
+  'hoje',
+  'ontem',
+  'anteontem',
+  'amanhã',
+  'amanha',
+  'agora',
+  'já',
+  'ja',
+  'lá',
+  'la',
+  'aqui',
+  'ali',
+])
+
+function isAllowedImplicitColloquialSpan(
+  masked: string,
+  normalized: string,
+  span: SpokenAmountSpan,
+): boolean {
+  const afterSpan = masked.slice(span.end)
+  const adjacentWordMatch = /^\s+([\p{L}\p{N}]+)/u.exec(afterSpan)
+  if (adjacentWordMatch && !ALLOWED_POST_IMPLICIT_AMOUNT_WORDS.has(adjacentWordMatch[1])) {
+    return false
+  }
+
+  const outside = `${masked.slice(0, span.start)} ${masked.slice(span.end)}`.trim()
+  if (!/[\p{L}\p{N}]/u.test(outside)) {
+    return true
+  }
+
+  return FINANCIAL_AMOUNT_CONTEXT_PATTERN.test(normalized)
+}
+
 type AmountCandidate = {
   start: number
   end: number
@@ -310,12 +379,16 @@ export function resolveTranscriptAmount(text: string): bigint | null {
   if (LARGE_SCALE_WORD_PATTERN.test(normalized)) return null
 
   const masked = maskNonMonetarySpans(normalized)
-  const candidates: AmountCandidate[] = extractSpokenAmountSpans(masked).map((span) => ({
-    start: span.start,
-    end: span.end,
-    cents: span.cents,
-    hasCurrencyMarker: span.hasCurrencyMarker,
-  }))
+  const candidates: AmountCandidate[] = extractSpokenAmountSpans(masked)
+    .filter(
+      (span) => !span.isImplicitColloquialCents || isAllowedImplicitColloquialSpan(masked, normalized, span),
+    )
+    .map((span) => ({
+      start: span.start,
+      end: span.end,
+      cents: span.cents,
+      hasCurrencyMarker: span.hasCurrencyMarker,
+    }))
 
   for (const match of masked.matchAll(SOURCE_NUMERIC_TOKEN_REGEX)) {
     if (match.index === undefined) continue

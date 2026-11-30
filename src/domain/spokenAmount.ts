@@ -8,6 +8,7 @@ export interface SpokenAmountSpan {
   raw: string
   cents: MoneyCents
   hasCurrencyMarker: boolean
+  isImplicitColloquialCents: boolean
 }
 
 interface TextToken {
@@ -28,6 +29,7 @@ interface MonetaryMatch {
   hasCurrencyMarker: boolean
   usesWordsOrCompound: boolean
   isBareOne: boolean
+  isImplicitColloquialCents: boolean
 }
 
 const UNITS: Record<string, number> = {
@@ -344,18 +346,20 @@ function consumeCentavosValue(
   text: string,
   tokens: readonly TextToken[],
   index: number,
-): { value: number; nextIndex: number } | null {
+): { value: number; nextIndex: number; isDigits: boolean } | null {
   const token = tokens[index]
   if (!token) return null
 
-  const digitValue = parsePlainDigitInteger(token.text)
-  if (digitValue !== null && digitValue >= 1 && digitValue <= 99) {
-    return { value: digitValue, nextIndex: index + 1 }
+  if (/^\d{1,2}$/.test(token.text)) {
+    const digitValue = parsePlainDigitInteger(token.text)
+    if (digitValue !== null && digitValue >= 1 && digitValue <= 99) {
+      return { value: digitValue, nextIndex: index + 1, isDigits: true }
+    }
   }
 
   const wordValue = consumeUnderHundredWords(text, tokens, index)
   if (wordValue && wordValue.value >= 1 && wordValue.value <= 99) {
-    return { value: wordValue.value, nextIndex: wordValue.nextIndex }
+    return { value: wordValue.value, nextIndex: wordValue.nextIndex, isDigits: false }
   }
 
   return null
@@ -407,6 +411,7 @@ function consumeMonetaryExpressionAt(
           hasCurrencyMarker: true,
           usesWordsOrCompound: true,
           isBareOne: false,
+          isImplicitColloquialCents: false,
         }
   }
 
@@ -452,14 +457,15 @@ function consumeMonetaryExpressionAt(
           hasCurrencyMarker: true,
           usesWordsOrCompound: isWordHead || centavos > 0,
           isBareOne: false,
+          isImplicitColloquialCents: false,
         }
   }
 
-  // Case 3: colloquial "<reais 1..99> e <centavos 10..99> [centavos]" without "reais"
+  // Case 3: colloquial "<reais 1..999> e <centavos 1..99> [centavos]" without "reais"
   if (
-    isWordHead
-    && headValue >= 1
-    && headValue <= 99
+    headValue >= 1
+    && headValue <= 999
+    && !(isWordHead && headValue >= 100 && headValue % 100 === 0)
     && hasAdjacentUnit
     && unitToken!.text === 'e'
   ) {
@@ -473,8 +479,12 @@ function consumeMonetaryExpressionAt(
         const hasCentavosWord = adjacentAfterCent && CENTAVO_WORDS.has(afterCent!.text)
         const followedByReaisOrMil =
           adjacentAfterCent && (REAL_WORDS.has(afterCent!.text) || afterCent!.text === 'mil')
+        const isAmbiguousWordTenUnit =
+          isWordHead && TENS[lastHeadToken.text] !== undefined && !hasCentavosWord && centMatch.value < 10
+        const allowsSmallCents =
+          hasCentavosWord || centMatch.value >= 10 || centMatch.isDigits || !isWordHead
 
-        if (!followedByReaisOrMil && (hasCentavosWord || centMatch.value >= 10)) {
+        if (!followedByReaisOrMil && !isAmbiguousWordTenUnit && allowsSmallCents) {
           const cents = centsFromParts(headValue, centMatch.value)
           if (cents !== null) {
             return {
@@ -483,6 +493,7 @@ function consumeMonetaryExpressionAt(
               hasCurrencyMarker: hasRPrefix || hasCentavosWord,
               usesWordsOrCompound: true,
               isBareOne: false,
+              isImplicitColloquialCents: !hasCentavosWord,
             }
           }
         }
@@ -500,6 +511,7 @@ function consumeMonetaryExpressionAt(
         hasCurrencyMarker: hasRPrefix,
         usesWordsOrCompound: isWordHead,
         isBareOne,
+        isImplicitColloquialCents: false,
       }
 }
 
@@ -546,6 +558,7 @@ export function extractSpokenAmountSpans(text: string): SpokenAmountSpan[] {
       raw: text.slice(start, end),
       cents: match.cents,
       hasCurrencyMarker: match.hasCurrencyMarker,
+      isImplicitColloquialCents: match.isImplicitColloquialCents,
     })
     index = match.nextIndex
   }
