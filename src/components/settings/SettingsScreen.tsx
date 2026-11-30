@@ -16,7 +16,7 @@ import {
   Share2,
   BellRing,
 } from 'lucide-react'
-import type { UserProfile, FixedExpense, Transaction, ImpulseItem } from '../../types/finance'
+import type { UserProfile, FixedExpense, Transaction, ImpulseItem, IncomeType } from '../../types/finance'
 import type { ThemeId } from '../../theme'
 import {
   addFixedExpense,
@@ -425,7 +425,7 @@ export function SettingsScreen({
             </label>
             <select
               value={incomeType}
-              onChange={(e) => setIncomeType(e.target.value as any)}
+              onChange={(e) => setIncomeType(e.target.value as IncomeType)}
               className="w-full px-3 py-2.5 rounded-xl border border-theme-border bg-theme-bg text-theme-primary text-sm focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
             >
               <option value="fixed">🟢 Salário / Renda Fixa</option>
