@@ -1,4 +1,5 @@
 import { fromCents, toCents } from './financialCore.ts'
+import { extractSpokenAmountSpans } from './spokenAmount.ts'
 import type {
   BucketCategory,
   ParsedTransaction,
@@ -247,17 +248,132 @@ function parseBrazilianNumber(raw: string): bigint | null {
   return sign === '-' || cents !== 0n ? cents : null
 }
 
-function extractSourceAmounts(text: string): bigint[] {
-  const matches = text.match(SOURCE_NUMERIC_TOKEN_REGEX) ?? []
-  if (matches.length === 0) return []
+const NON_MONETARY_SPAN_PATTERNS: readonly RegExp[] = [
+  /(?<![\p{L}\p{N}])(?:às|as|pelas)\s+\d{1,2}(?:[:.h]\d{2})?(?:\s*(?:h|hs|horas?|min))?(?!\s*(?:reais|real|centavos?|mil(?![\p{L}\p{N}])))(?![\p{L}\p{N}])/giu,
+  /(?<![\p{L}\p{N}])\d{1,2}:\d{2}(?![\p{L}\p{N}])/gu,
+  /(?<![\p{L}\p{N}])\d{1,2}\s*h(?:\s*\d{2})?(?![\p{L}\p{N}])/giu,
+  /(?<![\p{L}\p{N}])(?:\d{1,2}|uma|duas|três|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)\s+horas?(?![\p{L}\p{N}])/giu,
+  /(?<![\p{L}\p{N}])(?:no\s+)?dia\s+\d{1,2}(?:[/.]\d{1,2}(?:[/.]\d{2,4})?)?(?!\s*(?:reais|real|centavos?))(?![\p{L}\p{N}])/giu,
+  /(?<![\p{L}\p{N}])\d{1,2}\/\d{1,2}(?:\/\d{2,4})?(?![\p{L}\p{N}])/gu,
+  /(?<![\p{L}\p{N}])\d{1,2}\s+de\s+(?:janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?![\p{L}\p{N}])/giu,
+  /(?<![\p{L}\p{N}])\d+(?:[.,]\d+)?\s*(?:kg|quilos?|gramas?|mg|ml|litros?|km|metros?|cm|mm|%|por\s+cento|minutos?|segundos?)(?![\p{L}\p{N}])/giu,
+]
 
-  const amounts: bigint[] = []
-  for (const match of matches) {
-    const parsed = parseBrazilianNumber(match)
-    if (parsed === null) return []
-    amounts.push(parsed)
+const SPLIT_OR_INSTALLMENT_PATTERN =
+  /(?<![\p{L}\p{N}])(?:dividi|dividido|dividida|dividimos|dividir|rachei|rachamos|rachar|parcelei|parcelado|parcelada|parcelamos|parcelar|em\s+\d+\s*(?:x|vezes|parcelas?)|\d+\s*(?:x|vezes|parcelas?)\s+de)(?![\p{L}\p{N}])/iu
+
+const LARGE_SCALE_WORD_PATTERN =
+  /(?<![\p{L}\p{N}])(?:milh(?:ão|ao|ões|oes)|bilh(?:ão|ao|ões|oes)|trilh(?:ão|ao|ões|oes))(?![\p{L}\p{N}])/iu
+
+type AmountCandidate = {
+  start: number
+  end: number
+  cents: bigint | null
+  hasCurrencyMarker: boolean
+}
+
+function maskNonMonetarySpans(text: string): string {
+  let masked = text
+  for (const pattern of NON_MONETARY_SPAN_PATTERNS) {
+    masked = masked.replace(pattern, (match) => ' '.repeat(match.length))
   }
-  return [...new Set(amounts)]
+  return masked
+}
+
+function overlapsExistingCandidate(
+  start: number,
+  end: number,
+  candidates: readonly AmountCandidate[],
+): boolean {
+  return candidates.some((candidate) => start < candidate.end && end > candidate.start)
+}
+
+function hasPrecedingPreposition(
+  text: string,
+  start: number,
+  preposition: 'por' | 'de',
+): boolean {
+  const before = text.slice(0, start)
+  const regex = preposition === 'por'
+    ? /(?<![\p{L}\p{N}])por\s*$/u
+    : /(?<![\p{L}\p{N}])de\s*$/u
+  return regex.test(before)
+}
+
+/**
+ * Extracts and disambiguates the monetary value in cents from a Portuguese
+ * transcript, ignoring times, dates, physical quantities and bare articles.
+ */
+export function resolveTranscriptAmount(text: string): bigint | null {
+  const normalized = text.toLocaleLowerCase('pt-BR')
+  if (SPLIT_OR_INSTALLMENT_PATTERN.test(normalized)) return null
+  if (LARGE_SCALE_WORD_PATTERN.test(normalized)) return null
+
+  const masked = maskNonMonetarySpans(normalized)
+  const candidates: AmountCandidate[] = extractSpokenAmountSpans(masked).map((span) => ({
+    start: span.start,
+    end: span.end,
+    cents: span.cents,
+    hasCurrencyMarker: span.hasCurrencyMarker,
+  }))
+
+  for (const match of masked.matchAll(SOURCE_NUMERIC_TOKEN_REGEX)) {
+    if (match.index === undefined) continue
+    const start = match.index
+    const end = start + match[0].length
+    if (overlapsExistingCandidate(start, end, candidates)) continue
+
+    const after = masked.slice(end)
+    const currencySuffix = /^\s+(?:reais|real|centavos|centavo)(?![\p{L}\p{N}])/u.exec(after)
+    const hasCurrencyMarker = /^r\$/i.test(match[0].trim()) || Boolean(currencySuffix)
+    const cents = parseBrazilianNumber(match[0])
+
+    candidates.push({
+      start,
+      end: currencySuffix ? end + currencySuffix[0].length : end,
+      cents,
+      hasCurrencyMarker,
+    })
+  }
+
+  candidates.sort((left, right) => left.start - right.start)
+
+  if (candidates.length === 0) return null
+  if (candidates.some((candidate) => candidate.cents === null || candidate.cents <= 0n)) {
+    return null
+  }
+
+  if (candidates.length === 1) {
+    return candidates[0].cents
+  }
+
+  if (/(?<![\p{L}\p{N}])cada(?![\p{L}\p{N}])/u.test(masked)) {
+    return null
+  }
+
+  for (let i = 0; i < candidates.length - 1; i++) {
+    const gap = masked.slice(candidates[i].end, candidates[i + 1].start)
+    if (/(?<![\p{L}\p{N}])ou(?![\p{L}\p{N}])/u.test(gap)) {
+      return null
+    }
+  }
+
+  const withCurrency = candidates.filter((candidate) => candidate.hasCurrencyMarker)
+  if (withCurrency.length === 1) return withCurrency[0].cents
+  if (withCurrency.length > 1) return null
+
+  const withPor = candidates.filter((candidate) =>
+    hasPrecedingPreposition(masked, candidate.start, 'por'),
+  )
+  if (withPor.length === 1) return withPor[0].cents
+  if (withPor.length > 1) return null
+
+  const withDe = candidates.filter((candidate) =>
+    hasPrecedingPreposition(masked, candidate.start, 'de'),
+  )
+  if (withDe.length === 1) return withDe[0].cents
+
+  return null
 }
 
 type TranscriptSignals = {
@@ -270,10 +386,10 @@ type TranscriptSignals = {
 
 function inferTranscriptSignals(text: string): TranscriptSignals {
   const normalized = text.toLocaleLowerCase('pt-BR')
-  const amounts = extractSourceAmounts(normalized)
+  const amountCents = resolveTranscriptAmount(normalized)
   const ambiguous = new Set<ConfirmationField>()
 
-  if (amounts.length !== 1 || amounts[0] <= 0n) ambiguous.add('amount')
+  if (amountCents === null) ambiguous.add('amount')
 
   const decision = /\b(posso|devo|pode|dá\s+para|da\s+para|dá\s+pra|da\s+pra|cabe)\b/.test(normalized)
   const quarantine = /\b(pensando em comprar|quero comprar|vontade de comprar|quarentena|de olho em)\b/.test(normalized)
@@ -317,7 +433,7 @@ function inferTranscriptSignals(text: string): TranscriptSignals {
     type: income ? 'income' : 'expense',
     category: uniqueCategories.length === 1 ? uniqueCategories[0] : undefined,
     ambiguous: [...ambiguous],
-    amountCents: amounts.length === 1 && amounts[0] > 0n ? amounts[0] : undefined,
+    amountCents: amountCents ?? undefined,
   }
 }
 
