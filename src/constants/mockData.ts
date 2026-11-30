@@ -6,7 +6,7 @@ import type { Bucket, DailyBudget, FixedExpense, ImpulseItem, Transaction, UserP
 
 export const MOCK_USER = {
   id: 'usr_mock_001',
-  name: 'Alycia',
+  name: 'Ana',
   avatarInitial: 'A',
 }
 
