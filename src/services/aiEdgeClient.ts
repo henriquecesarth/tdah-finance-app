@@ -5,6 +5,7 @@ import {
   type ConfirmationField,
   type InterpretationErrorCode,
 } from '../domain/transactionInterpretation.ts'
+import { formatConfirmationMessage } from '../domain/voiceConfirmation.ts'
 import type { ParsedTransaction } from '../types/finance.ts'
 
 export type AIServiceErrorCode =
@@ -74,10 +75,15 @@ function safeErrorFromPayload(payload: unknown): Error | null {
     || detail.code === 'invalid_model_response'
     || detail.code === 'invalid_domain_response'
   ) {
+    const fields = confirmationFields(detail.fields)
+    const message = detail.code === 'confirmation_required'
+      ? formatConfirmationMessage(fields)
+      : validationMessages[detail.code]
+
     return new TransactionInterpretationError(
-      validationMessages[detail.code],
+      message,
       detail.code,
-      confirmationFields(detail.fields),
+      fields,
     )
   }
 
@@ -174,7 +180,16 @@ export async function parseTransactionViaEdgeFunction(
       parseModelTransaction(JSON.stringify(result.data)),
     )
   } catch (error) {
-    if (error instanceof TransactionInterpretationError) throw error
+    if (error instanceof TransactionInterpretationError) {
+      if (error.code === 'confirmation_required') {
+        throw new TransactionInterpretationError(
+          formatConfirmationMessage(error.confirmationFields),
+          'confirmation_required',
+          error.confirmationFields,
+        )
+      }
+      throw error
+    }
     throw new AIServiceError(
       'A interpretação por IA retornou uma resposta inválida. Tente novamente.',
       'invalid_edge_response',

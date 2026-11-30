@@ -3,6 +3,9 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 import {
+  TransactionInterpretationError,
+} from '../src/domain/transactionInterpretation.ts'
+import {
   AIServiceError,
   parseTransactionViaEdgeFunction,
   type EdgeFunctionInvoker,
@@ -167,4 +170,78 @@ test('mensagens e logs não propagam secrets ou headers recebidos', async () => 
   assert.equal(received.code, 'provider_unavailable')
   assert.doesNotMatch(received.message, /gsk_|authorization|bearer/i)
   assert.deepEqual(logEntries, [])
+})
+
+test('gera mensagens específicas por confirmationFields sem repassar texto do servidor', async (t) => {
+  const cases = [
+    {
+      label: 'amount',
+      fields: ['amount'],
+      expected: 'Não entendi o valor. Quanto foi?',
+    },
+    {
+      label: 'intent',
+      fields: ['intent'],
+      expected: 'Foi um gasto, uma entrada ou você quer saber se pode comprar?',
+    },
+    {
+      label: 'context',
+      fields: ['context'],
+      expected: 'Em qual pote isso entra?',
+    },
+    {
+      label: 'amount + context',
+      fields: ['amount', 'context'],
+      expected: 'Não entendi o valor. Quanto foi? Em qual pote isso entra?',
+    },
+    {
+      label: 'empty fields fallback',
+      fields: [],
+      expected: 'Preciso que você confirme os dados antes de continuar.',
+    },
+  ]
+
+  for (const scenario of cases) {
+    await t.test(`Edge 422 (${scenario.label})`, async () => {
+      const invoke: EdgeFunctionInvoker = async () => ({
+        data: null,
+        error: {
+          context: {
+            json: async () => ({
+              error: {
+                code: 'confirmation_required',
+                message: 'mensagem remota Bearer secret_xyz não deve vazar',
+                fields: scenario.fields,
+              },
+            }),
+          },
+        },
+      })
+
+      await assert.rejects(
+        parseTransactionViaEdgeFunction('Paguei o mercado', invoke),
+        (error: unknown) =>
+          error instanceof TransactionInterpretationError
+          && error.code === 'confirmation_required'
+          && error.message === scenario.expected
+          && !/remota|secret|bearer/i.test(error.message),
+      )
+    })
+  }
+
+  await t.test('revalidação local também aplica mensagem específica por campo', async () => {
+    const invoke: EdgeFunctionInvoker = async () => ({
+      data: parsedExpense,
+      error: null,
+    })
+
+    await assert.rejects(
+      parseTransactionViaEdgeFunction('Paguei o mercado', invoke),
+      (error: unknown) =>
+        error instanceof TransactionInterpretationError
+        && error.code === 'confirmation_required'
+        && error.message === 'Não entendi o valor. Quanto foi?'
+        && error.confirmationFields.includes('amount'),
+    )
+  })
 })

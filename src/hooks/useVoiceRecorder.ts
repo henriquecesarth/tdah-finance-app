@@ -1,4 +1,11 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
+import {
+  INITIAL_SILENCE_TIMEOUT_MS,
+  POST_SPEECH_SILENCE_DEBOUNCE_MS,
+  resolveVoiceCaptureEnd,
+  type VoiceCaptureEndReason,
+  type VoiceCaptureOutcome,
+} from '../domain/voiceCapture'
 
 // ── Type augmentation for cross-browser Web Speech API ────────
 interface SpeechRecognitionResultList {
@@ -58,6 +65,11 @@ declare global {
 // Public API
 // ─────────────────────────────────────────────────────────────
 
+export interface UseVoiceRecorderOptions {
+  /** Called once when the active capture session reaches a terminal state */
+  onCaptureEnd?: (outcome: VoiceCaptureOutcome) => void
+}
+
 export interface UseVoiceRecorderResult {
   /** Whether the browser supports the Web Speech API */
   isSupported: boolean
@@ -83,7 +95,9 @@ export interface UseVoiceRecorderResult {
 // Hook
 // ─────────────────────────────────────────────────────────────
 
-export function useVoiceRecorder(): UseVoiceRecorderResult {
+export function useVoiceRecorder(
+  options: UseVoiceRecorderOptions = {},
+): UseVoiceRecorderResult {
   const [isListening, setIsListening] = useState(false)
   const [isPermissionDenied, setIsPermissionDenied] = useState(false)
   const [transcript, setTranscript] = useState('')
@@ -91,159 +105,246 @@ export function useVoiceRecorder(): UseVoiceRecorderResult {
   const [error, setError] = useState<string | null>(null)
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null)
-  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const initialSilenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const speechDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const stopWatchdogTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const finalTranscriptRef = useRef('')
+  const interimTranscriptRef = useRef('')
+  const endReasonRef = useRef<VoiceCaptureEndReason>('engine_end')
+  const errorCodeRef = useRef<string | null>(null)
+  const hasFinalizedRef = useRef(false)
+  const abortedIntentionallyRef = useRef(false)
+  const stopCurrentSessionRef = useRef<((reason: VoiceCaptureEndReason) => void) | null>(null)
+  const onCaptureEndRef = useRef(options.onCaptureEnd)
+
+  useEffect(() => {
+    onCaptureEndRef.current = options.onCaptureEnd
+  }, [options.onCaptureEnd])
 
   const isSupported =
     typeof window !== 'undefined' &&
     ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window)
 
-  const clearSilenceTimer = useCallback(() => {
-    if (silenceTimerRef.current) {
-      clearTimeout(silenceTimerRef.current)
-      silenceTimerRef.current = null
+  const clearAllTimers = useCallback(() => {
+    if (initialSilenceTimerRef.current) {
+      clearTimeout(initialSilenceTimerRef.current)
+      initialSilenceTimerRef.current = null
+    }
+    if (speechDebounceTimerRef.current) {
+      clearTimeout(speechDebounceTimerRef.current)
+      speechDebounceTimerRef.current = null
+    }
+    if (stopWatchdogTimerRef.current) {
+      clearTimeout(stopWatchdogTimerRef.current)
+      stopWatchdogTimerRef.current = null
     }
   }, [])
 
-  const stopListening = useCallback(() => {
-    clearSilenceTimer()
-    if (recognitionRef.current) {
+  const abortActiveSession = useCallback(() => {
+    clearAllTimers()
+    stopCurrentSessionRef.current = null
+    abortedIntentionallyRef.current = true
+    hasFinalizedRef.current = true
+
+    const active = recognitionRef.current
+    recognitionRef.current = null
+    if (active) {
       try {
-        recognitionRef.current.stop()
-      } catch {
-        // ignore if already stopped
-      }
-    }
-  }, [clearSilenceTimer])
-
-  const resetTranscript = useCallback(() => {
-    clearSilenceTimer()
-    setTranscript('')
-    setInterimTranscript('')
-    setError(null)
-  }, [clearSilenceTimer])
-
-  const startListening = useCallback(() => {
-    clearSilenceTimer()
-
-    if (!isSupported) {
-      setError(
-        'Reconhecimento de voz não é suportado neste navegador. Use o Chrome no Android.'
-      )
-      return
-    }
-
-    // Abort any existing session before starting a new one
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.abort()
+        active.abort()
       } catch {
         // ignore abort error
       }
     }
+    setIsListening(false)
+  }, [clearAllTimers])
 
+  const stopListening = useCallback(() => {
+    stopCurrentSessionRef.current?.('manual_stop')
+  }, [])
+
+  const resetTranscript = useCallback(() => {
+    abortActiveSession()
+    finalTranscriptRef.current = ''
+    interimTranscriptRef.current = ''
+    setTranscript('')
+    setInterimTranscript('')
+    setError(null)
+  }, [abortActiveSession])
+
+  const startListening = useCallback(() => {
+    abortActiveSession()
+
+    // Allow users who previously denied permission to retry cleanly
+    setIsPermissionDenied(false)
     setError(null)
     setTranscript('')
     setInterimTranscript('')
+    finalTranscriptRef.current = ''
+    interimTranscriptRef.current = ''
+    endReasonRef.current = 'engine_end'
+    errorCodeRef.current = null
+    hasFinalizedRef.current = false
+    abortedIntentionallyRef.current = false
 
     const SpeechRecognitionAPI =
-      window.SpeechRecognition ?? window.webkitSpeechRecognition
-    if (!SpeechRecognitionAPI) return
+      typeof window !== 'undefined'
+        ? (window.SpeechRecognition ?? window.webkitSpeechRecognition)
+        : undefined
+
+    if (!isSupported || !SpeechRecognitionAPI) {
+      const outcome = resolveVoiceCaptureEnd({
+        finalTranscript: '',
+        interimTranscript: '',
+        reason: 'error',
+        errorCode: 'not-supported',
+      })
+      if (outcome.action !== 'process_transcript') {
+        setError(outcome.message)
+      }
+      onCaptureEndRef.current?.(outcome)
+      return
+    }
 
     const recognition = new SpeechRecognitionAPI()
-
     recognition.lang = 'pt-BR'
-    recognition.continuous = false
+    recognition.continuous = true
     recognition.interimResults = true
     recognition.maxAlternatives = 1
+    recognitionRef.current = recognition
+
+    const finalizeSession = () => {
+      if (hasFinalizedRef.current) return
+      hasFinalizedRef.current = true
+      clearAllTimers()
+      stopCurrentSessionRef.current = null
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null
+      }
+
+      const outcome = resolveVoiceCaptureEnd({
+        finalTranscript: finalTranscriptRef.current,
+        interimTranscript: interimTranscriptRef.current,
+        reason: endReasonRef.current,
+        errorCode: errorCodeRef.current,
+      })
+
+      if (outcome.action === 'process_transcript') {
+        finalTranscriptRef.current = outcome.transcript
+        setTranscript(outcome.transcript)
+        setError(null)
+      } else {
+        setError(outcome.message)
+      }
+
+      interimTranscriptRef.current = ''
+      setInterimTranscript('')
+      setIsListening(false)
+
+      if (!abortedIntentionallyRef.current) {
+        onCaptureEndRef.current?.(outcome)
+      }
+    }
+
+    const requestGracefulStop = (reason: VoiceCaptureEndReason) => {
+      if (hasFinalizedRef.current || recognitionRef.current !== recognition) return
+      clearAllTimers()
+      endReasonRef.current = reason
+      try {
+        recognition.stop()
+      } catch {
+        finalizeSession()
+        return
+      }
+      // Watchdog prevents getting stuck if a mobile engine drops onend after stop()
+      stopWatchdogTimerRef.current = setTimeout(() => {
+        if (recognitionRef.current === recognition) {
+          finalizeSession()
+        }
+      }, 800)
+    }
+
+    stopCurrentSessionRef.current = requestGracefulStop
 
     recognition.onstart = () => {
+      if (recognitionRef.current !== recognition || hasFinalizedRef.current) return
       setIsListening(true)
-      // ── Silence Detection (5 seconds) ─────────────────────────────
-      // If user starts recording and stays silent for 5s, auto-stop with soft notification
-      silenceTimerRef.current = setTimeout(() => {
-        if (recognitionRef.current) {
-          try {
-            recognitionRef.current.stop()
-          } catch {
-            // ignore
-          }
-        }
-        setIsListening(false)
-        setError('Nenhum som detectado. Que tal tentar de novo?')
-      }, 5000)
+      initialSilenceTimerRef.current = setTimeout(() => {
+        requestGracefulStop('initial_silence')
+      }, INITIAL_SILENCE_TIMEOUT_MS)
     }
 
     recognition.onresult = (event: SpeechRecognitionEvent) => {
-      // Speech detected — clear silence timer
-      clearSilenceTimer()
+      if (recognitionRef.current !== recognition || hasFinalizedRef.current) return
 
-      let finalChunk = ''
-      let interimChunk = ''
+      const finalParts: string[] = []
+      const interimParts: string[] = []
 
-      for (let i = event.resultIndex; i < event.results.length; i++) {
+      for (let i = 0; i < event.results.length; i++) {
         const result = event.results[i]
+        const chunk = result[0]?.transcript?.trim()
+        if (!chunk) continue
         if (result.isFinal) {
-          finalChunk += result[0].transcript
+          finalParts.push(chunk)
         } else {
-          interimChunk += result[0].transcript
+          interimParts.push(chunk)
         }
       }
 
-      if (finalChunk) {
-        setTranscript((prev) => (prev ? `${prev} ${finalChunk}` : finalChunk).trim())
+      const nextFinal = finalParts.join(' ').trim()
+      const nextInterim = interimParts.join(' ').trim()
+
+      finalTranscriptRef.current = nextFinal
+      interimTranscriptRef.current = nextInterim
+      setTranscript(nextFinal)
+      setInterimTranscript(nextInterim)
+
+      if (nextFinal || nextInterim) {
+        if (initialSilenceTimerRef.current) {
+          clearTimeout(initialSilenceTimerRef.current)
+          initialSilenceTimerRef.current = null
+        }
+        if (speechDebounceTimerRef.current) {
+          clearTimeout(speechDebounceTimerRef.current)
+        }
+        speechDebounceTimerRef.current = setTimeout(() => {
+          requestGracefulStop('silence_after_speech')
+        }, POST_SPEECH_SILENCE_DEBOUNCE_MS)
       }
-      setInterimTranscript(interimChunk)
     }
 
     recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-      clearSilenceTimer()
+      if (recognitionRef.current !== recognition || hasFinalizedRef.current) return
+      if (event.error === 'aborted' && abortedIntentionallyRef.current) return
 
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
         setIsPermissionDenied(true)
-        setError('Permissão de microfone negada.')
-      } else {
-        const messages: Record<string, string> = {
-          'no-speech': 'Nenhum som detectado. Que tal tentar de novo?',
-          'audio-capture': 'Microfone não encontrado ou em uso por outro app.',
-          'network': 'Erro de rede durante o reconhecimento.',
-          'aborted': '',
-          'language-not-supported': 'Idioma não suportado.',
-        }
-        const msg = messages[event.error] ?? `Erro inesperado: ${event.error}`
-        if (msg) setError(msg)
       }
-      setIsListening(false)
+
+      errorCodeRef.current = event.error
+      endReasonRef.current = 'error'
+      finalizeSession()
     }
 
     recognition.onend = () => {
-      clearSilenceTimer()
-      setIsListening(false)
-      setInterimTranscript('')
+      if (recognitionRef.current !== recognition) return
+      finalizeSession()
     }
-
-    recognitionRef.current = recognition
 
     try {
       recognition.start()
     } catch {
-      setError('Não foi possível iniciar o microfone. Tente novamente.')
-      setIsListening(false)
+      errorCodeRef.current = 'start-failed'
+      endReasonRef.current = 'error'
+      finalizeSession()
     }
-  }, [isSupported, clearSilenceTimer])
+  }, [abortActiveSession, clearAllTimers, isSupported])
 
-  // Cleanup: abort recognition and clear timers on unmount
   useEffect(() => {
     return () => {
-      clearSilenceTimer()
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort()
-        } catch {
-          // ignore
-        }
-      }
+      abortActiveSession()
     }
-  }, [clearSilenceTimer])
+  }, [abortActiveSession])
 
   return {
     isSupported,

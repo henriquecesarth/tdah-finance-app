@@ -50,9 +50,10 @@ export function VoiceFAB({ onPress, className }: VoiceFABProps) {
 
       {/* FAB button */}
       <button
+        type="button"
         id="btn-voice-fab"
         aria-label="Registrar gasto por voz"
-        onPointerDown={handlePress}
+        onClick={handlePress}
         className={`
           pointer-events-auto
           relative w-14 h-14 rounded-full
