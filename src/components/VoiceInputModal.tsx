@@ -22,6 +22,18 @@ import {
 } from 'lucide-react'
 import { useVoiceRecorder } from '../hooks/useVoiceRecorder'
 import { shouldAutoStartVoice, type VoiceCaptureOutcome } from '../domain/voiceCapture'
+import {
+  buildParsedTransactionFromCompletion,
+  buildVoiceCompletionPlan,
+  canDismissVoiceModalOnBackdrop,
+  canDismissVoiceModalOnEscape,
+  getVoiceConfirmationCopy,
+  parseCompletionAmount,
+  resolveVisibleCompletionFields,
+  type ExpenseBucketCategory,
+  type VoiceCompletionPlan,
+  type VoiceOperationKind,
+} from '../domain/voiceConfirmation'
 import { parseTransactionWithAI } from '../services/aiService'
 import { createIdempotencyKey } from '../services/idempotency'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
@@ -36,6 +48,7 @@ type ModalPhase =
   | { tag: 'idle' }
   | { tag: 'listening' }
   | { tag: 'processing'; transcript: string }
+  | { tag: 'completing'; plan: VoiceCompletionPlan; idempotencyKey: string }
   | { tag: 'confirming'; transcript: string; parsed: ParsedTransaction }
   | { tag: 'success';    parsed: ParsedTransaction }
   | { tag: 'manual_input'; message: string }
@@ -147,7 +160,7 @@ function formatCurrency(value: number) {
 
 const UNDO_SECONDS = 3
 
-function UndoSnackbar({ onUndo }: { onUndo: () => void }) {
+function UndoSnackbar({ message, onUndo }: { message: string; onUndo: () => void }) {
   return (
     <div
       className="rounded-2xl overflow-hidden shadow-theme-card"
@@ -164,7 +177,7 @@ function UndoSnackbar({ onUndo }: { onUndo: () => void }) {
       />
       <div className="flex items-center justify-between px-4 py-3">
         <p className="text-sm font-semibold text-theme-primary font-sans">
-          ✅ Gasto registrado!
+          {message}
         </p>
         <button
           onClick={onUndo}
@@ -209,6 +222,20 @@ interface VoiceInputModalProps {
 // Main component
 // ─────────────────────────────────────────────────────────────
 
+const OPERATION_OPTIONS: Array<{ value: VoiceOperationKind; label: string }> = [
+  { value: 'expense', label: 'Gasto' },
+  { value: 'income', label: 'Entrada' },
+  { value: 'quarantine', label: 'Quarentena 48h' },
+  { value: 'decision', label: 'Posso comprar?' },
+]
+
+const OPERATION_LABELS: Record<VoiceOperationKind, string> = {
+  expense: 'Gasto',
+  income: 'Entrada',
+  quarantine: 'Quarentena 48h',
+  decision: 'Posso comprar?',
+}
+
 export function VoiceInputModal({
   ref,
   isOpen,
@@ -232,6 +259,13 @@ export function VoiceInputModal({
   const [offlineIsImpulse, setOfflineIsImpulse] = useState(false)
   const [manualText, setManualText] = useState('')
 
+  // Inline completion state (confirmation_required, network failure, demo mode)
+  const [editTranscript, setEditTranscript] = useState('')
+  const [editAmount, setEditAmount] = useState('')
+  const [editOperation, setEditOperation] = useState<VoiceOperationKind | null>(null)
+  const [editCategory, setEditCategory] = useState<ExpenseBucketCategory | null>(null)
+  const [editValidationError, setEditValidationError] = useState<string | null>(null)
+
   const processTranscript = useCallback(async (text: string) => {
     const trimmed = text.trim()
     if (!trimmed) {
@@ -251,10 +285,21 @@ export function VoiceInputModal({
       }
       setPhase({ tag: 'confirming', transcript: trimmed, parsed })
     } catch (err) {
-      setPhase({
-        tag:     'error',
-        message: err instanceof Error ? err.message : 'Erro ao processar. Tente novamente.',
-      })
+      const plan = buildVoiceCompletionPlan(trimmed, err)
+      setEditTranscript(plan.transcript)
+      setEditAmount(
+        plan.inferredAmount !== null
+          ? plan.inferredAmount.toFixed(2).replace(/\.00$/, '').replace('.', ',')
+          : '',
+      )
+      setEditOperation(plan.inferredOperation)
+      setEditCategory(
+        plan.inferredCategory && plan.inferredCategory !== 'extra_income'
+          ? plan.inferredCategory
+          : null,
+      )
+      setEditValidationError(null)
+      setPhase({ tag: 'completing', plan, idempotencyKey: createIdempotencyKey() })
     }
   }, [onClose, onPurchaseDecision])
 
@@ -339,6 +384,33 @@ export function VoiceInputModal({
     }
   }, [isOnline, isListening, resetTranscript])
 
+  const forceCloseModal = useCallback(() => {
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current)
+    pendingTransactionRef.current = null
+    onClose()
+  }, [onClose])
+
+  const handleClose = useCallback(() => {
+    if (!canDismissVoiceModalOnEscape(phase.tag)) return
+    forceCloseModal()
+  }, [phase.tag, forceCloseModal])
+
+  // Lock Escape during the 3-second undo window so only Undo or timer expiry closes
+  useEffect(() => {
+    if (!isOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (!canDismissVoiceModalOnEscape(phase.tag)) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
+      handleClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isOpen, phase.tag, handleClose])
+
   // ── Handlers ─────────────────────────────────────────────────
 
   const handleStopListening = useCallback(() => {
@@ -372,9 +444,36 @@ export function VoiceInputModal({
     handleStartListening()
   }
 
+  function handleCompleteSubmit(
+    e: React.FormEvent,
+    plan: VoiceCompletionPlan,
+    idempotencyKey: string,
+  ) {
+    e.preventDefault()
+    const built = buildParsedTransactionFromCompletion({
+      transcript: editTranscript,
+      amountInput: editAmount,
+      plan,
+      selectedOperation: editOperation,
+      selectedCategory: editCategory,
+      idempotencyKey,
+    })
+    if (!built.ok) {
+      setEditValidationError(built.message)
+      return
+    }
+    setEditValidationError(null)
+    if (built.transaction.intent === 'ask_purchase_decision') {
+      onPurchaseDecision(built.transaction)
+      forceCloseModal()
+      return
+    }
+    handleConfirm(built.transaction)
+  }
+
   function handleOfflineSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const amt = parseFloat(offlineAmount.replace(',', '.')) || 0
+    const amt = parseCompletionAmount(offlineAmount) ?? 0
     if (amt <= 0 || !offlineDesc.trim()) return
 
     const parsed: ParsedTransaction = {
@@ -390,13 +489,7 @@ export function VoiceInputModal({
     onTransactionSaved(parsed)
     setOfflineAmount('')
     setOfflineDesc('')
-    handleClose()
-  }
-
-  function handleClose() {
-    if (undoTimerRef.current) clearTimeout(undoTimerRef.current)
-    pendingTransactionRef.current = null
-    onClose()
+    forceCloseModal()
   }
 
   if (!isOpen) return null
@@ -404,7 +497,12 @@ export function VoiceInputModal({
   // ── Phase content ─────────────────────────────────────────────
 
   function renderContent() {
-    if (!isOnline) {
+    if (
+      !isOnline
+      && phase.tag !== 'completing'
+      && phase.tag !== 'confirming'
+      && phase.tag !== 'success'
+    ) {
       return (
         <form onSubmit={handleOfflineSubmit} className="space-y-4 py-2 animate-modal-slide-up font-sans">
           <div className="p-3.5 rounded-2xl bg-theme-terra-light border border-theme-terra/40 text-theme-terra-text text-xs space-y-1">
@@ -725,16 +823,196 @@ export function VoiceInputModal({
           </div>
         )
 
+      // ── COMPLETING (confirmation_required / offline / demo) ───
+      case 'completing': {
+        const { plan, idempotencyKey } = phase
+        const visible = resolveVisibleCompletionFields(plan, editOperation)
+        const inferredChips: string[] = []
+        if (!visible.showAmount && editAmount.trim()) {
+          inferredChips.push(`Valor: R$ ${editAmount.trim()}`)
+        }
+        if (!visible.showOperation && editOperation) {
+          inferredChips.push(`Tipo: ${OPERATION_LABELS[editOperation]}`)
+        }
+        if (!visible.showCategory && editOperation === 'income') {
+          inferredChips.push(`Pote: ${CATEGORY_META.extra_income.label}`)
+        } else if (!visible.showCategory && editCategory) {
+          inferredChips.push(`Pote: ${CATEGORY_META[editCategory].label}`)
+        }
+
+        return (
+          <form
+            onSubmit={(e) => handleCompleteSubmit(e, plan, idempotencyKey)}
+            className="flex flex-col gap-4 py-2 font-sans animate-modal-slide-up"
+          >
+            <div className="p-3.5 rounded-2xl bg-theme-terra-light border border-theme-terra/40 text-theme-terra-text space-y-1">
+              <p className="font-bold text-sm">{plan.message}</p>
+              {inferredChips.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {inferredChips.map((chip) => (
+                    <span
+                      key={chip}
+                      className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-theme-surface border border-theme-border text-theme-primary"
+                    >
+                      ✓ {chip}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="voice-edit-transcript"
+                className="block text-xs font-bold text-theme-primary mb-1"
+              >
+                O que você disse (pode editar)
+              </label>
+              <input
+                id="voice-edit-transcript"
+                type="text"
+                required
+                maxLength={120}
+                value={editTranscript}
+                onChange={(e) => {
+                  setEditTranscript(e.target.value)
+                  if (editValidationError) setEditValidationError(null)
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-theme-border bg-theme-bg text-theme-primary text-sm focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+              />
+            </div>
+
+            {visible.showAmount && (
+              <div>
+                <label
+                  htmlFor="voice-edit-amount"
+                  className="block text-xs font-bold text-theme-primary mb-1"
+                >
+                  Valor (R$)
+                </label>
+                <input
+                  id="voice-edit-amount"
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  placeholder="Ex: 35,50"
+                  value={editAmount}
+                  onChange={(e) => {
+                    setEditAmount(e.target.value)
+                    if (editValidationError) setEditValidationError(null)
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-theme-border bg-theme-bg text-theme-primary text-base font-bold focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+                />
+              </div>
+            )}
+
+            {visible.showOperation && (
+              <div>
+                <p className="text-xs font-bold text-theme-primary mb-1.5">
+                  Tipo de registro
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {OPERATION_OPTIONS.map((option) => {
+                    const isSelected = editOperation === option.value
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => {
+                          setEditOperation(option.value)
+                          if (editValidationError) setEditValidationError(null)
+                        }}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all ${
+                          isSelected
+                            ? 'border-theme-sage bg-theme-sage-light text-theme-sage-text ring-2 ring-theme-sage/20'
+                            : 'border-theme-border bg-theme-surface text-theme-secondary'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {visible.showCategory && (
+              <div>
+                <p className="text-xs font-bold text-theme-primary mb-1.5">
+                  Pote
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['survival', 'future', 'free'] as ExpenseBucketCategory[]).map((cat) => {
+                    const meta = CATEGORY_META[cat]
+                    const isSelected = editCategory === cat
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => {
+                          setEditCategory(cat)
+                          if (editValidationError) setEditValidationError(null)
+                        }}
+                        className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all flex flex-col items-center gap-1 ${
+                          isSelected
+                            ? 'border-theme-sage bg-theme-sage-light text-theme-sage-text ring-2 ring-theme-sage/20'
+                            : 'border-theme-border bg-theme-surface text-theme-secondary'
+                        }`}
+                      >
+                        <meta.Icon size={16} />
+                        <span>{meta.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {editValidationError && (
+              <p
+                role="alert"
+                className="text-xs font-semibold text-theme-danger px-1"
+              >
+                {editValidationError}
+              </p>
+            )}
+
+            <div className="flex gap-3 pt-1">
+              {isSupported && isOnline && (
+                <button
+                  type="button"
+                  onClick={handleStartListening}
+                  className="flex-1 py-3.5 rounded-2xl font-bold text-sm font-sans active:scale-95 transition-transform flex items-center justify-center gap-2 border border-theme-border bg-theme-surface-alt text-theme-secondary"
+                >
+                  <Mic size={16} />
+                  Regravar
+                </button>
+              )}
+              <button
+                id="btn-complete-confirm"
+                type="submit"
+                className="flex-2 flex-grow py-3.5 rounded-2xl font-bold text-sm text-white font-sans active:scale-95 transition-transform flex items-center justify-center gap-2"
+                style={{ background: 'var(--color-sage)' }}
+              >
+                <Check size={16} />
+                Confirmar
+              </button>
+            </div>
+          </form>
+        )
+      }
+
       // ── CONFIRMING ────────────────────────────────────────────
       case 'confirming': {
         const { parsed } = phase
         const meta = CATEGORY_META[parsed.category]
         const CatIcon = meta.Icon
+        const copy = getVoiceConfirmationCopy(parsed)
 
         return (
           <div className="flex flex-col gap-4 py-2">
             <p className="text-sm font-bold text-theme-muted uppercase tracking-widest font-sans text-center">
-              Confirmar registro
+              {copy.heading}
             </p>
 
             {/* Parsed result card */}
@@ -774,7 +1052,7 @@ export function VoiceInputModal({
               </div>
 
               {/* Impulse warning */}
-              {parsed.is_impulse && (
+              {copy.quarantineCallout && (
                 <div
                   className="flex items-start gap-2 rounded-xl px-3 py-2.5"
                   style={{
@@ -791,8 +1069,7 @@ export function VoiceInputModal({
                     className="text-xs font-semibold font-sans leading-snug"
                     style={{ color: 'var(--color-terra-text)' }}
                   >
-                    🧺 Parece uma compra por impulso! Que tal colocar em
-                    quarentena 48h antes de decidir?
+                    {copy.quarantineCallout}
                   </p>
                 </div>
               )}
@@ -820,7 +1097,7 @@ export function VoiceInputModal({
                 style={{ background: 'var(--color-sage)' }}
               >
                 <Check size={16} />
-                {parsed.is_impulse ? 'Quarentena 48h' : 'Salvar gasto'}
+                {copy.confirmLabel}
               </button>
             </div>
           </div>
@@ -830,6 +1107,7 @@ export function VoiceInputModal({
       // ── SUCCESS ───────────────────────────────────────────────
       case 'success': {
         const meta = CATEGORY_META[phase.parsed.category]
+        const copy = getVoiceConfirmationCopy(phase.parsed)
         return (
           <div className="flex flex-col items-center gap-5 py-4">
             {/* Animated checkmark */}
@@ -861,7 +1139,7 @@ export function VoiceInputModal({
             </div>
 
             <div className="w-full">
-              <UndoSnackbar onUndo={handleUndo} />
+              <UndoSnackbar message={copy.snackbarText} onUndo={handleUndo} />
             </div>
           </div>
         )
@@ -911,6 +1189,7 @@ export function VoiceInputModal({
   // ─────────────────────────────────────────────────────────────
 
   const showCloseButton = phase.tag !== 'success'
+  const backdropOnClick = canDismissVoiceModalOnBackdrop(phase.tag) ? handleClose : undefined
 
   return (
     <>
@@ -918,7 +1197,7 @@ export function VoiceInputModal({
       <div
         className="fixed inset-0 z-40"
         style={{ background: 'rgba(58, 50, 44, 0.4)', backdropFilter: 'blur(4px)' }}
-        onClick={phase.tag === 'listening' ? undefined : handleClose}
+        onClick={backdropOnClick}
         aria-hidden="true"
       />
 

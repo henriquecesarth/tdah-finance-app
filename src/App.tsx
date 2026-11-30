@@ -20,7 +20,7 @@ import { BreathingRoomCard } from './components/BreathingRoomCard'
 import { FutureBucketScreen } from './components/future/FutureBucketScreen'
 import { ZeroGuiltAdjustModal } from './components/budget/ZeroGuiltAdjustModal'
 import { AddIncomeModal } from './components/AddIncomeModal'
-import { DollarSign, Sparkles, X } from 'lucide-react'
+import { DollarSign, Sparkles, X, AlertCircle } from 'lucide-react'
 import {
   SkeletonThermometer,
   SkeletonQuarantine,
@@ -42,6 +42,7 @@ import { calculateBreathingDays, getDaysInCurrentMonth } from './services/financ
 import { startBudgetReminders } from './services/notificationService'
 import { playSuccessChime, triggerHaptic } from './utils/feedback'
 import { addTransaction, PLACEHOLDER_USER_ID } from './services/financeService'
+import { getTransactionSaveErrorMessage } from './domain/voiceConfirmation'
 import type { ParsedTransaction } from './types/finance'
 
 const EMPTY_QUEUE_SUMMARY: OfflineQueueSummary = {
@@ -203,6 +204,7 @@ function MainAppContent() {
     queued: boolean
   } | null>(null)
   const [impulseToast, setImpulseToast] = useState<string | null>(null)
+  const [saveErrorToast, setSaveErrorToast] = useState<string | null>(null)
 
   function handleModalClose() {
     setIsVoiceModalOpen(false)
@@ -210,23 +212,27 @@ function MainAppContent() {
 
   async function handleTransactionSaved(transaction: ParsedTransaction) {
     const result = await addTransaction(transaction)
+    const errorMessage = getTransactionSaveErrorMessage(result)
+    if (errorMessage) {
+      setSaveErrorToast(errorMessage)
+      setTimeout(() => setSaveErrorToast(null), 6000)
+      return
+    }
 
-    if (result.success) {
-      if (!result.queued) await refetch()
-      if (result.isImpulse) {
-        setActiveTab('quarantine')
-        setImpulseToast(transaction.description)
-        setTimeout(() => setImpulseToast(null), 4500)
-      } else if (transaction.type === 'income' || transaction.category === 'extra_income') {
-        playSuccessChime()
-        triggerHaptic([60, 40, 60])
-        setIncomeToast({
-          amount: transaction.amount,
-          description: transaction.description,
-          queued: Boolean(result.queued),
-        })
-        setTimeout(() => setIncomeToast(null), 4500)
-      }
+    if (!result.queued) await refetch()
+    if (result.isImpulse) {
+      setActiveTab('quarantine')
+      setImpulseToast(transaction.description)
+      setTimeout(() => setImpulseToast(null), 4500)
+    } else if (transaction.type === 'income' || transaction.category === 'extra_income') {
+      playSuccessChime()
+      triggerHaptic([60, 40, 60])
+      setIncomeToast({
+        amount: transaction.amount,
+        description: transaction.description,
+        queued: Boolean(result.queued),
+      })
+      setTimeout(() => setIncomeToast(null), 4500)
     }
   }
 
@@ -411,6 +417,28 @@ function MainAppContent() {
             Guardamos '{impulseToast}' na quarentena para esfriar a cabeça! 🌿
           </p>
           <button type="button" onClick={() => setImpulseToast(null)} className="p-1 rounded-lg text-white/80 hover:text-white shrink-0 cursor-pointer" aria-label="Fechar mensagem">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {saveErrorToast && (
+        <div
+          role="alert"
+          className="fixed top-5 inset-x-4 z-50 max-w-md mx-auto p-4 rounded-2xl font-sans shadow-2xl flex items-center gap-3 animate-slide-down border border-theme-danger/40 bg-theme-danger-light text-theme-danger"
+        >
+          <div className="w-10 h-10 rounded-full bg-theme-danger/15 flex items-center justify-center shrink-0">
+            <AlertCircle size={20} />
+          </div>
+          <p className="flex-1 font-bold text-sm leading-snug">
+            {saveErrorToast}
+          </p>
+          <button
+            type="button"
+            onClick={() => setSaveErrorToast(null)}
+            className="p-1 rounded-lg opacity-80 hover:opacity-100 shrink-0 cursor-pointer"
+            aria-label="Fechar aviso"
+          >
             <X size={16} />
           </button>
         </div>
