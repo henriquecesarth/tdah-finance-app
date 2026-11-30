@@ -40,13 +40,13 @@ Implementa a **Prioridade 1** descrita em [docs/tasks/08-voice-diagnosis.md](08-
 > **Nota:** o comportamento real de microfone, áudio e Web Speech API depende de hardware, sistema operacional e navegador, e precisa ser validado manualmente nos aparelhos abaixo.
 
 ### 1. Android Chrome (aba do navegador)
-- [ ] **Início imediato:** tocar no botão flutuante de microfone (`VoiceFAB`) abre o modal já em `"Ouvindo..."` e solicita permissão na primeira vez sem erro.
-- [ ] **Pausa no meio da frase (`continuous = true` + debounce 2s):** falar `"Gastei..."`, fazer uma pausa de ~1,5 segundo e completar `"...50 reais no mercado"`. Verificar que o gravador **não** corta na pausa e só envia à IA cerca de 2 segundos após terminar de falar.
-- [ ] **Parada manual com texto parcial:** falar `"Café 12 reais"` e tocar imediatamente em `"Parar e processar"` antes de o texto ficar em negrito (`isFinal`). Confirmar que o texto parcial é aproveitado e processado pela IA.
-- [ ] **Parada manual em silêncio:** tocar no botão, não dizer nada e clicar em `"Parar e processar"` antes de 5s. Confirmar que o modal **não fica preso** em `"Ouvindo..."` e mostra erro com opções `"Tentar novamente"` e `"Digitar em vez de falar"`.
-- [ ] **Silêncio inicial de 5s:** abrir o microfone, ficar em silêncio por 5 segundos e confirmar encerramento automático com `"Nenhum som detectado. Que tal tentar de novo?"`.
-- [ ] **Permissão negada e retomada:** negar o microfone no prompt do Android -> confirmar queda para tela de digitação manual -> liberar a permissão no cadeado da URL -> tocar em `"Tentar usar o microfone"` -> confirmar que volta a gravar sem precisar recarregar a página.
-- [ ] **Modo avião / offline:** ativar modo avião, tocar no `VoiceFAB` e confirmar que abre o formulário offline **sem** ativar o ícone de microfone do Android.
+- [ ok ] **Início imediato:** tocar no botão flutuante de microfone (`VoiceFAB`) abre o modal já em `"Ouvindo..."` e solicita permissão na primeira vez sem erro.
+- [ ok ] **Pausa no meio da frase (`continuous = true` + debounce 2s):** falar `"Gastei..."`, fazer uma pausa de ~1,5 segundo e completar `"...50 reais no mercado"`. Verificar que o gravador **não** corta na pausa e só envia à IA cerca de 2 segundos após terminar de falar.
+- [ ok ] **Parada manual com texto parcial:** falar `"Café 12 reais"` e tocar imediatamente em `"Parar e processar"` antes de o texto ficar em negrito (`isFinal`). Confirmar que o texto parcial é aproveitado e processado pela IA.
+- [ x ] **Parada manual em silêncio:** tocar no botão, não dizer nada e clicar em `"Parar e processar"` antes de 5s. Confirmar que o modal **não fica preso** em `"Ouvindo..."` e mostra erro com opções `"Tentar novamente"` e `"Digitar em vez de falar"`.
+- [ ok ] **Silêncio inicial de 5s:** abrir o microfone, ficar em silêncio por 5 segundos e confirmar encerramento automático com `"Nenhum som detectado. Que tal tentar de novo?"`.
+- [ ok ] **Permissão negada e retomada:** negar o microfone no prompt do Android -> confirmar queda para tela de digitação manual -> liberar a permissão no cadeado da URL -> tocar em `"Tentar usar o microfone"` -> confirmar que volta a gravar sem precisar recarregar a página.
+- [ ok ] **Modo avião / offline:** ativar modo avião, tocar no `VoiceFAB` e confirmar que abre o formulário offline **sem** ativar o ícone de microfone do Android.
 
 ### 2. iOS Safari (aba do navegador)
 - [ ] **Ativação por gesto direto:** tocar no `VoiceFAB` no iPhone/iPad (com Ditado ativado em Ajustes -> Geral -> Teclado) e verificar que `webkitSpeechRecognition.start()` abre sem erro silencioso nem necessidade de segundo toque.
@@ -55,7 +55,7 @@ Implementa a **Prioridade 1** descrita em [docs/tasks/08-voice-diagnosis.md](08-
 - [ ] **Permissão bloqueada -> fallback manual:** negar acesso ao microfone no Safari e confirmar transição imediata para digitação manual com envio funcionando normalmente.
 
 ### 3. PWA instalado (`standalone` — Tela Inicial)
-- [ ] **Android PWA instalado:** abrir pela tela inicial, testar fluxo completo de voz (início no toque, pausa de 1,5s, parada manual, silêncio 5s) e testar com modo avião ligado (formulário offline sem microfone em segundo plano).
+- [ ok ] **Android PWA instalado:** abrir pela tela inicial, testar fluxo completo de voz (início no toque, pausa de 1,5s, parada manual, silêncio 5s) e testar com modo avião ligado (formulário offline sem microfone em segundo plano).
 - [ ] **iOS PWA instalado (`apple-mobile-web-app-capable`):** abrir o app salvo na Tela de Início e tocar no `VoiceFAB`:
   - Se o iOS permitir Web Speech no modo `standalone`, validar o ciclo completo até a confirmação;
   - Se o WebKit bloquear com `service-not-allowed` / `not-allowed`, confirmar que o modal **não trava** e cai imediatamente para `"Vamos registrar digitando!"` permitindo concluir o lançamento por texto.
