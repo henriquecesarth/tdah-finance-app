@@ -1,8 +1,10 @@
 import {
   useEffect,
+  useImperativeHandle,
   useRef,
   useCallback,
   useState,
+  type Ref,
 } from 'react'
 import {
   Mic,
@@ -19,6 +21,7 @@ import {
   Square,
 } from 'lucide-react'
 import { useVoiceRecorder } from '../hooks/useVoiceRecorder'
+import { shouldAutoStartVoice, type VoiceCaptureOutcome } from '../domain/voiceCapture'
 import { parseTransactionWithAI } from '../services/aiService'
 import { createIdempotencyKey } from '../services/idempotency'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
@@ -35,6 +38,7 @@ type ModalPhase =
   | { tag: 'processing'; transcript: string }
   | { tag: 'confirming'; transcript: string; parsed: ParsedTransaction }
   | { tag: 'success';    parsed: ParsedTransaction }
+  | { tag: 'manual_input'; message: string }
   | { tag: 'error';      message: string }
 
 // ─────────────────────────────────────────────────────────────
@@ -183,7 +187,17 @@ function UndoSnackbar({ onUndo }: { onUndo: () => void }) {
 // Modal props
 // ─────────────────────────────────────────────────────────────
 
+const UNSUPPORTED_VOICE_MESSAGE =
+  'Reconhecimento de voz não é suportado neste navegador. Digite seu gasto abaixo rapidinho!'
+const PERMISSION_DENIED_MESSAGE =
+  'O microfone está bloqueado nas configurações do navegador. Libere a permissão ou digite a transação abaixo.'
+
+export interface VoiceInputModalHandle {
+  startFromUserGesture: () => void
+}
+
 interface VoiceInputModalProps {
+  ref?: Ref<VoiceInputModalHandle>
   isOpen: boolean
   onClose: () => void
   /** Called only after the 3-second undo window closes without cancellation */
@@ -196,6 +210,7 @@ interface VoiceInputModalProps {
 // ─────────────────────────────────────────────────────────────
 
 export function VoiceInputModal({
+  ref,
   isOpen,
   onClose,
   onTransactionSaved,
@@ -205,7 +220,8 @@ export function VoiceInputModal({
 
   const undoTimerRef          = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingTransactionRef = useRef<ParsedTransaction | null>(null)
-  const autoStartedRef        = useRef(false)
+  const gestureHandledOpenRef = useRef(false)
+  const wasOpenRef            = useRef(false)
 
   const isOnline = useOnlineStatus()
 
@@ -216,66 +232,7 @@ export function VoiceInputModal({
   const [offlineIsImpulse, setOfflineIsImpulse] = useState(false)
   const [manualText, setManualText] = useState('')
 
-  const {
-    isSupported,
-    isListening,
-    isPermissionDenied,
-    transcript,
-    interimTranscript,
-    error: recorderError,
-    startListening,
-    stopListening,
-    resetTranscript,
-  } = useVoiceRecorder()
-
-  // ── Reset state when modal opens/closes ──────────────────────
-  useEffect(() => {
-    if (isOpen) {
-      autoStartedRef.current = false
-      setPhase({ tag: 'idle' })
-      resetTranscript()
-    } else {
-      stopListening()
-      if (undoTimerRef.current) clearTimeout(undoTimerRef.current)
-    }
-  }, [isOpen, stopListening, resetTranscript])
-
-  // ── Auto-start recording when modal opens ────────────────────
-  useEffect(() => {
-    if (isOpen && !autoStartedRef.current && isSupported) {
-      autoStartedRef.current = true
-      const timer = setTimeout(() => {
-        handleStartListening()
-      }, 350) // slight delay for the slide-up animation
-      return () => clearTimeout(timer)
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, isSupported])
-
-  // ── Auto-process when recognition stops with transcript ──────
-  useEffect(() => {
-    if (!isListening && transcript && phase.tag === 'listening') {
-      void processTranscript(transcript)
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isListening])
-
-  // ── Handle recorder errors ───────────────────────────────────
-  useEffect(() => {
-    if (recorderError && phase.tag === 'listening') {
-      setPhase({ tag: 'error', message: recorderError })
-    }
-  }, [recorderError, phase.tag])
-
-  // ── Handlers ─────────────────────────────────────────────────
-
-  function handleStartListening() {
-    resetTranscript()
-    setPhase({ tag: 'listening' })
-    startListening()
-  }
-
-  async function processTranscript(text: string) {
+  const processTranscript = useCallback(async (text: string) => {
     const trimmed = text.trim()
     if (!trimmed) {
       setPhase({ tag: 'error', message: 'Não consegui ouvir. Tente falar novamente.' })
@@ -299,11 +256,93 @@ export function VoiceInputModal({
         message: err instanceof Error ? err.message : 'Erro ao processar. Tente novamente.',
       })
     }
-  }
+  }, [onClose, onPurchaseDecision])
+
+  const handleCaptureEnd = useCallback((outcome: VoiceCaptureOutcome) => {
+    if (outcome.action === 'process_transcript') {
+      void processTranscript(outcome.transcript)
+      return
+    }
+    if (outcome.action === 'offer_manual_input') {
+      setPhase({ tag: 'manual_input', message: outcome.message })
+      return
+    }
+    setPhase({ tag: 'error', message: outcome.message })
+  }, [processTranscript])
+
+  const {
+    isSupported,
+    isListening,
+    isPermissionDenied,
+    transcript,
+    interimTranscript,
+    startListening,
+    stopListening,
+    resetTranscript,
+  } = useVoiceRecorder({ onCaptureEnd: handleCaptureEnd })
+
+  const handleStartListening = useCallback(() => {
+    resetTranscript()
+    setPhase({ tag: 'listening' })
+    startListening()
+  }, [resetTranscript, startListening])
+
+  const startFromUserGesture = useCallback(() => {
+    gestureHandledOpenRef.current = true
+    if (shouldAutoStartVoice({ isOnline, isSupported })) {
+      handleStartListening()
+      return
+    }
+    resetTranscript()
+    if (!isSupported) {
+      setPhase({ tag: 'manual_input', message: UNSUPPORTED_VOICE_MESSAGE })
+      return
+    }
+    setPhase({ tag: 'idle' })
+  }, [handleStartListening, isOnline, isSupported, resetTranscript])
+
+  useImperativeHandle(ref, () => ({
+    startFromUserGesture,
+  }), [startFromUserGesture])
+
+  // ── Reset state when modal opens/closes ──────────────────────
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      wasOpenRef.current = true
+      if (!gestureHandledOpenRef.current) {
+        if (shouldAutoStartVoice({ isOnline, isSupported })) {
+          handleStartListening()
+        } else if (!isSupported) {
+          resetTranscript()
+          setPhase({ tag: 'manual_input', message: UNSUPPORTED_VOICE_MESSAGE })
+        } else {
+          resetTranscript()
+          setPhase({ tag: 'idle' })
+        }
+      }
+      return
+    }
+
+    if (!isOpen && wasOpenRef.current) {
+      wasOpenRef.current = false
+      gestureHandledOpenRef.current = false
+      resetTranscript()
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current)
+    }
+  }, [isOpen, isOnline, isSupported, handleStartListening, resetTranscript])
+
+  // ── Stop microphone immediately if device goes offline ────────
+  useEffect(() => {
+    if (!isOnline && isListening) {
+      resetTranscript()
+      setPhase({ tag: 'idle' })
+    }
+  }, [isOnline, isListening, resetTranscript])
+
+  // ── Handlers ─────────────────────────────────────────────────
 
   const handleStopListening = useCallback(() => {
     stopListening()
-    // The isListening → false useEffect will trigger processTranscript
   }, [stopListening])
 
   function handleConfirm(parsed: ParsedTransaction) {
@@ -458,6 +497,65 @@ export function VoiceInputModal({
 
     switch (phase.tag) {
 
+      // ── MANUAL_INPUT ───────────────────────────────────────────
+      case 'manual_input': {
+        const manualMessage = phase.message
+        return (
+          <div className="flex flex-col gap-4 py-2 font-sans animate-modal-slide-up">
+            <div className="p-4 rounded-2xl bg-theme-terra-light border border-theme-terra/40 text-theme-terra-text space-y-1.5">
+              <p className="font-bold text-sm flex items-center gap-1.5">
+                <MicOff size={18} />
+                <span>Vamos registrar digitando! 🌿</span>
+              </p>
+              <p className="text-xs opacity-90 leading-relaxed">
+                {manualMessage}
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-theme-primary mb-1">
+                Cole ou digite seu gasto aqui
+              </label>
+              <textarea
+                rows={3}
+                required
+                autoFocus
+                placeholder="Ex: Gastei 35 reais no almoço"
+                value={manualText}
+                onChange={(e) => setManualText(e.target.value)}
+                className="w-full p-3 rounded-xl border border-theme-border bg-theme-bg text-theme-primary text-sm focus:outline-none focus:ring-2 focus:ring-theme-sage/40 resize-none"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={!manualText.trim()}
+              onClick={() => {
+                if (manualText.trim()) {
+                  void processTranscript(manualText.trim())
+                  setManualText('')
+                }
+              }}
+              className="w-full py-3.5 rounded-xl bg-theme-sage text-white font-bold text-sm shadow-sm hover:opacity-90 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
+            >
+              <Sparkles size={18} />
+              <span>Processar com IA ✨</span>
+            </button>
+
+            {isSupported && (
+              <button
+                type="button"
+                onClick={handleStartListening}
+                className="w-full py-3 rounded-xl border border-theme-border bg-theme-surface-alt text-theme-secondary font-bold text-xs flex items-center justify-center gap-2 active:scale-95 transition-transform"
+              >
+                <Mic size={16} />
+                <span>Tentar usar o microfone</span>
+              </button>
+            )}
+          </div>
+        )
+      }
+
       // ── IDLE ───────────────────────────────────────────────────
       case 'idle':
         if (isPermissionDenied || !isSupported) {
@@ -469,7 +567,7 @@ export function VoiceInputModal({
                   <span>Não conseguimos ouvir sua voz! 🌿</span>
                 </p>
                 <p className="text-xs opacity-90 leading-relaxed">
-                  O microfone está bloqueado nas configurações do seu navegador ou não é suportado. Mas não tem problema, quer digitar a transação rapidinho?
+                  {!isSupported ? UNSUPPORTED_VOICE_MESSAGE : PERMISSION_DENIED_MESSAGE}
                 </p>
               </div>
 
@@ -481,7 +579,7 @@ export function VoiceInputModal({
                   rows={3}
                   required
                   autoFocus
-                  placeholder="Ex: Almoço 35 reais no restaurante do pote livre"
+                  placeholder="Ex: Gastei 35 reais no almoço"
                   value={manualText}
                   onChange={(e) => setManualText(e.target.value)}
                   className="w-full p-3 rounded-xl border border-theme-border bg-theme-bg text-theme-primary text-sm focus:outline-none focus:ring-2 focus:ring-theme-sage/40 resize-none"
@@ -502,6 +600,17 @@ export function VoiceInputModal({
                 <Sparkles size={18} />
                 <span>Processar com IA ✨</span>
               </button>
+
+              {isSupported && (
+                <button
+                  type="button"
+                  onClick={handleStartListening}
+                  className="w-full py-3 rounded-xl border border-theme-border bg-theme-surface-alt text-theme-secondary font-bold text-xs flex items-center justify-center gap-2 active:scale-95 transition-transform"
+                >
+                  <Mic size={16} />
+                  <span>Tentar usar o microfone</span>
+                </button>
+              )}
             </div>
           )
         }
@@ -761,7 +870,7 @@ export function VoiceInputModal({
       // ── ERROR ─────────────────────────────────────────────────
       case 'error':
         return (
-          <div className="flex flex-col items-center gap-5 py-4">
+          <div className="flex flex-col items-center gap-4 py-4">
             <div
               className="w-20 h-20 rounded-full flex items-center justify-center"
               style={{ background: 'var(--color-danger-light)' }}
@@ -784,6 +893,13 @@ export function VoiceInputModal({
             >
               <RotateCcw size={18} />
               Tentar novamente
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhase({ tag: 'manual_input', message: 'Sem problemas! Digite seu gasto abaixo.' })}
+              className="w-full py-3 rounded-2xl font-bold text-sm text-theme-secondary font-sans border border-theme-border bg-theme-surface-alt active:scale-95 transition-transform"
+            >
+              Digitar em vez de falar
             </button>
           </div>
         )

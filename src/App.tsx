@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Header } from './components/Header'
 import { ThermometerCard } from './components/ThermometerCard'
 import { BucketsGrid } from './components/BucketsGrid'
 import { QuarantineCard } from './components/QuarantineCard'
 import { VoiceFAB } from './components/VoiceFAB'
-import { VoiceInputModal } from './components/VoiceInputModal'
+import { VoiceInputModal, type VoiceInputModalHandle } from './components/VoiceInputModal'
 import { ImpulseListModal } from './components/ImpulseListModal'
 import { OnboardingWizard } from './components/onboarding/OnboardingWizard'
 import { BottomNav, type NavTab } from './components/navigation/BottomNav'
@@ -77,6 +77,7 @@ function MainAppContent() {
 
   // ── Modal states ──────────────────────────────────
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false)
+  const voiceModalRef = useRef<VoiceInputModalHandle>(null)
   const [isImpulseModalOpen, setIsImpulseModalOpen] = useState(false)
   const [showOnboardingOverride, setShowOnboardingOverride] = useState(false)
   const [queueSummary, setQueueSummary] = useState<OfflineQueueSummary>(
@@ -193,6 +194,7 @@ function MainAppContent() {
 
   function handleVoicePress() {
     setIsVoiceModalOpen(true)
+    voiceModalRef.current?.startFromUserGesture()
   }
 
   const [incomeToast, setIncomeToast] = useState<{
@@ -426,6 +428,7 @@ function MainAppContent() {
 
       {/* Voice Input Modal */}
       <VoiceInputModal
+        ref={voiceModalRef}
         isOpen={isVoiceModalOpen}
         onClose={handleModalClose}
         onTransactionSaved={handleTransactionSaved}
