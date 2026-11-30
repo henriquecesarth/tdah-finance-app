@@ -461,3 +461,241 @@ test('pede confirmação para valores com ponto ambíguo sem adivinhar', async (
     })
   }
 })
+
+test('frases nominais com valor explícito sem dúvida ou desejo viram log_transaction/expense', async (t) => {
+  const cases = [
+    {
+      text: 'almoço 35 reais',
+      output: expense({ amount: 35, description: 'Almoço', category: 'free' }),
+    },
+    {
+      text: 'uber 22,90',
+      output: expense({ amount: 22.9, description: 'Uber', category: 'free' }),
+    },
+    {
+      text: '35 e 90 no almoço',
+      output: expense({ amount: 35.9, description: 'Almoço', category: 'free' }),
+    },
+    {
+      text: 'ifood 48',
+      output: expense({ amount: 48, description: 'iFood', category: 'free' }),
+    },
+  ]
+
+  for (const scenario of cases) {
+    await t.test(scenario.text, async () => {
+      const { response, body } = await invoke(scenario.text, scenario.output)
+      assert.equal(response.status, 200)
+      assert.deepEqual(body, scenario.output)
+    })
+  }
+})
+
+test('sinais coloquiais e nominais de receita viram income em extra_income', async (t) => {
+  const cases = [
+    {
+      text: 'caiu o salário de 3.000',
+      output: expense({
+        type: 'income',
+        amount: 3000,
+        description: 'Salário',
+        category: 'extra_income',
+      }),
+    },
+    {
+      text: 'pix recebido de 50',
+      output: expense({
+        type: 'income',
+        amount: 50,
+        description: 'Pix recebido',
+        category: 'extra_income',
+      }),
+    },
+    {
+      text: 'freela 400',
+      output: expense({
+        type: 'income',
+        amount: 400,
+        description: 'Freela',
+        category: 'extra_income',
+      }),
+    },
+    {
+      text: 'reembolso de 80',
+      output: expense({
+        type: 'income',
+        amount: 80,
+        description: 'Reembolso',
+        category: 'extra_income',
+      }),
+    },
+    {
+      text: 'depósito de 200',
+      output: expense({
+        type: 'income',
+        amount: 200,
+        description: 'Depósito',
+        category: 'extra_income',
+      }),
+    },
+    {
+      text: 'me pagaram 150',
+      output: expense({
+        type: 'income',
+        amount: 150,
+        description: 'Pagamento recebido',
+        category: 'extra_income',
+      }),
+    },
+  ]
+
+  for (const scenario of cases) {
+    await t.test(scenario.text, async () => {
+      const { response, body } = await invoke(scenario.text, scenario.output)
+      assert.equal(response.status, 200)
+      assert.deepEqual(body, scenario.output)
+    })
+  }
+})
+
+test('dúvida e desejo continuam como ask_purchase_decision ou impulse_quarantine', async () => {
+  const decision = await invoke(
+    'posso comprar um tênis de 300?',
+    expense({
+      intent: 'ask_purchase_decision',
+      amount: 300,
+      description: 'Tênis',
+      category: 'free',
+      is_impulse: false,
+    }),
+  )
+  assert.equal(decision.response.status, 200)
+  assert.equal(decision.body.intent, 'ask_purchase_decision')
+
+  const quarantine = await invoke(
+    'tô querendo um fone de 200',
+    expense({
+      intent: 'impulse_quarantine',
+      amount: 200,
+      description: 'Fone',
+      category: 'free',
+      is_impulse: true,
+    }),
+  )
+  assert.equal(quarantine.response.status, 200)
+  assert.equal(quarantine.body.intent, 'impulse_quarantine')
+  assert.equal(quarantine.body.is_impulse, true)
+})
+
+test('resolve falsos conflitos de "conta" entre lazer (free) e utilidades (survival)', async (t) => {
+  const cases = [
+    {
+      text: 'conta do restaurante 120',
+      output: expense({ amount: 120, description: 'Conta do restaurante', category: 'free' }),
+    },
+    {
+      text: 'conta do bar 80',
+      output: expense({ amount: 80, description: 'Conta do bar', category: 'free' }),
+    },
+    {
+      text: 'conta de luz 150',
+      output: expense({ amount: 150, description: 'Conta de luz', category: 'survival' }),
+    },
+    {
+      text: 'conta de água 90',
+      output: expense({ amount: 90, description: 'Conta de água', category: 'survival' }),
+    },
+  ]
+
+  for (const scenario of cases) {
+    await t.test(scenario.text, async () => {
+      const { response, body } = await invoke(scenario.text, scenario.output)
+      assert.equal(response.status, 200)
+      assert.equal(body.category, scenario.output.category)
+    })
+  }
+})
+
+test('mapeia vocabulário esperado para cada categoria sem confundir "99" com moeda', async (t) => {
+  const vocabularyCases: Array<{
+    label: string
+    text: string
+    amount: number
+    description: string
+    category: 'survival' | 'free'
+  }> = [
+    { label: 'ifood -> free', text: 'ifood 48', amount: 48, description: 'iFood', category: 'free' },
+    { label: 'delivery -> free', text: 'delivery de pizza 65', amount: 65, description: 'Delivery de pizza', category: 'free' },
+    { label: 'lanche -> free', text: 'lanche 25', amount: 25, description: 'Lanche', category: 'free' },
+    { label: 'padaria -> free', text: 'padaria 18,50', amount: 18.5, description: 'Padaria', category: 'free' },
+    { label: 'uber avulso -> free', text: 'uber 22,90', amount: 22.9, description: 'Uber', category: 'free' },
+    { label: 'uber trabalho -> survival', text: 'uber para ir trabalhar 25', amount: 25, description: 'Uber', category: 'survival' },
+    { label: '99 início -> free', text: '99 22,90', amount: 22.9, description: '99', category: 'free' },
+    { label: 'na 99 -> free', text: 'paguei 25 na 99', amount: 25, description: '99', category: 'free' },
+    { label: '99 reais no mercado -> survival', text: 'gastei 99 reais no mercado', amount: 99, description: 'Mercado', category: 'survival' },
+    { label: 'farmácia -> survival', text: 'farmácia 42', amount: 42, description: 'Farmácia', category: 'survival' },
+    { label: 'mercado -> survival', text: 'mercado 180', amount: 180, description: 'Mercado', category: 'survival' },
+    { label: 'gasolina trabalho -> survival', text: 'gasolina para ir trabalhar 100', amount: 100, description: 'Gasolina', category: 'survival' },
+    { label: 'gasolina viagem -> free', text: 'gasolina para viajar 100', amount: 100, description: 'Gasolina', category: 'free' },
+    { label: 'aluguel -> survival', text: 'aluguel 1.200', amount: 1200, description: 'Aluguel', category: 'survival' },
+    { label: 'internet -> survival', text: 'internet 110', amount: 110, description: 'Internet', category: 'survival' },
+  ]
+
+  for (const scenario of vocabularyCases) {
+    await t.test(scenario.label, async () => {
+      const { response, body } = await invoke(
+        scenario.text,
+        expense({
+          amount: scenario.amount,
+          description: scenario.description,
+          category: scenario.category,
+        }),
+      )
+      assert.equal(response.status, 200)
+      assert.equal(body.category, scenario.category)
+    })
+  }
+
+  await t.test('gasolina sem contexto continua pedindo confirmação', async () => {
+    const { response, body } = await invoke(
+      'gasolina 100',
+      expense({ amount: 100, description: 'Gasolina', category: 'survival' }),
+    )
+    assert.equal(response.status, 422)
+    assert.deepEqual((body.error as { fields: string[] }).fields, ['context'])
+  })
+})
+
+test('divergência entre frase e resposta do modelo pede confirmação sem sobrescrever', async () => {
+  const wrongCategory = await invoke(
+    'ifood 48',
+    expense({ amount: 48, description: 'iFood', category: 'survival' }),
+  )
+  assert.equal(wrongCategory.response.status, 422)
+  assert.equal((wrongCategory.body.error as { code: string }).code, 'confirmation_required')
+  assert.deepEqual((wrongCategory.body.error as { fields: string[] }).fields, ['context'])
+
+  const wrongBillCategory = await invoke(
+    'conta do restaurante 120',
+    expense({ amount: 120, description: 'Restaurante', category: 'survival' }),
+  )
+  assert.equal(wrongBillCategory.response.status, 422)
+  assert.equal((wrongBillCategory.body.error as { code: string }).code, 'confirmation_required')
+  assert.deepEqual((wrongBillCategory.body.error as { fields: string[] }).fields, ['context'])
+
+  const wrongIncomeType = await invoke(
+    'freela 400',
+    expense({ amount: 400, description: 'Freela', category: 'free' }),
+  )
+  assert.equal(wrongIncomeType.response.status, 422)
+  assert.equal((wrongIncomeType.body.error as { code: string }).code, 'confirmation_required')
+  assert.ok((wrongIncomeType.body.error as { fields: string[] }).fields.includes('intent'))
+
+  const bareAmount = await invoke(
+    '50 reais',
+    expense({ amount: 50, description: 'Gasto', category: 'free' }),
+  )
+  assert.equal(bareAmount.response.status, 422)
+  assert.equal((bareAmount.body.error as { code: string }).code, 'confirmation_required')
+  assert.deepEqual((bareAmount.body.error as { fields: string[] }).fields, ['intent'])
+})

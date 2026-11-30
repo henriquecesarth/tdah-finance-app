@@ -164,12 +164,9 @@ test('fluxo completo aceita centavos mistos/dígitos e pede confirmação em amb
   assert.equal(lunch.status, 200)
   assert.equal(lunch.body.amount, 35.9)
 
-  const lunchWithoutVerb = await invokeParse('35 e 90 no almoço', 35.9)
-  assert.equal(lunchWithoutVerb.status, 422)
-  const lunchWithoutVerbError = lunchWithoutVerb.body.error as { code: string; fields: string[] }
-  assert.equal(lunchWithoutVerbError.code, 'confirmation_required')
-  assert.equal(lunchWithoutVerbError.fields.includes('amount'), false)
-  assert.deepEqual(lunchWithoutVerbError.fields, ['intent'])
+  const lunchWithoutVerb = await invokeParse('35 e 90 no almoço', 35.9, 'free')
+  assert.equal(lunchWithoutVerb.status, 200)
+  assert.equal(lunchWithoutVerb.body.amount, 35.9)
 
   const bread = await invokeParse('gastei 12 e 5 no pão', 12.05)
   assert.equal(bread.status, 200)

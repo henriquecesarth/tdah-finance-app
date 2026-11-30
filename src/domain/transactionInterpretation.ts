@@ -257,7 +257,118 @@ const NON_MONETARY_SPAN_PATTERNS: readonly RegExp[] = [
   /(?<![\p{L}\p{N}])\d{1,2}\/\d{1,2}(?:\/\d{2,4})?(?![\p{L}\p{N}])/gu,
   /(?<![\p{L}\p{N}])\d{1,2}\s+de\s+(?:janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?![\p{L}\p{N}])/giu,
   /(?<![\p{L}\p{N}])\d+(?:[.,]\d+)?\s*(?:kg|quilos?|gramas?|mg|ml|litros?|km|metros?|cm|mm|%|por\s+cento|minutos?|segundos?)(?![\p{L}\p{N}])/giu,
+  /(?<![\p{L}\p{N}])99\s*(?:pop|t[áa]xi|entrega|moto)(?![\p{L}\p{N}])/giu,
+  /(?<![\p{L}\p{N}])(?:corrida\s+(?:da|do|de|na|no)\s+|app\s+|aplicativo\s+|(?:fui|vim|voltei|peguei|chamei)\s+(?:um|uma|de)\s+|(?:na|no|pela|pelo)\s+)99(?!\s*(?:reais|real|centavos?|[.,]\d|\s+e\s+\d))(?![\p{L}\p{N}])/giu,
+  /^\s*99(?=\s+(?:r\$\s*)?\d|\s+(?:de|por)\s+)/giu,
 ]
+
+const APP_99_PATTERNS: readonly RegExp[] = [
+  /(?<![\p{L}\p{N}])99\s*(?:pop|t[áa]xi|entrega|moto)(?![\p{L}\p{N}])/iu,
+  /(?<![\p{L}\p{N}])(?:corrida\s+(?:da|do|de|na|no)\s+|app\s+|aplicativo\s+|(?:fui|vim|voltei|peguei|chamei)\s+(?:um|uma|de)\s+|(?:na|no|pela|pelo)\s+)99(?!\s*(?:reais|real|centavos?|[.,]\d|\s+e\s+\d))(?![\p{L}\p{N}])/iu,
+  /^\s*99(?=\s+(?:r\$\s*)?\d|\s+(?:de|por)\s+)/iu,
+]
+
+function hasApp99(normalized: string): boolean {
+  return APP_99_PATTERNS.some((pattern) => pattern.test(normalized))
+}
+
+const NON_DESCRIPTIVE_WORDS = new Set([
+  'real',
+  'reais',
+  'centavo',
+  'centavos',
+  'um',
+  'uma',
+  'dois',
+  'duas',
+  'três',
+  'tres',
+  'quatro',
+  'cinco',
+  'seis',
+  'sete',
+  'oito',
+  'nove',
+  'dez',
+  'onze',
+  'doze',
+  'treze',
+  'catorze',
+  'quatorze',
+  'quinze',
+  'dezesseis',
+  'dezessete',
+  'dezoito',
+  'dezenove',
+  'dezanove',
+  'vinte',
+  'trinta',
+  'quarenta',
+  'cinquenta',
+  'sessenta',
+  'setenta',
+  'oitenta',
+  'noventa',
+  'cem',
+  'cento',
+  'duzentos',
+  'duzentas',
+  'trezentos',
+  'trezentas',
+  'quatrocentos',
+  'quatrocentas',
+  'quinhentos',
+  'quinhentas',
+  'seiscentos',
+  'seiscentas',
+  'setecentos',
+  'setecentas',
+  'oitocentos',
+  'oitocentas',
+  'novecentos',
+  'novecentas',
+  'mil',
+  'e',
+  'ou',
+  'de',
+  'do',
+  'da',
+  'dos',
+  'das',
+  'no',
+  'na',
+  'nos',
+  'nas',
+  'em',
+  'por',
+  'para',
+  'pra',
+  'pro',
+  'pros',
+  'pras',
+  'pelo',
+  'pela',
+  'pelos',
+  'pelas',
+  'com',
+  'sem',
+  'o',
+  'a',
+  'os',
+  'as',
+  'ao',
+  'aos',
+  'à',
+  'às',
+  'num',
+  'numa',
+])
+
+function hasNominalDescription(normalized: string): boolean {
+  if (hasApp99(normalized)) return true
+  const words = normalized.match(/\p{L}+/gu) ?? []
+  return words.some((word) => !NON_DESCRIPTIVE_WORDS.has(word))
+}
 
 const SPLIT_OR_INSTALLMENT_PATTERN =
   /(?<![\p{L}\p{N}])(?:dividi|dividido|dividida|dividimos|dividir|rachei|rachamos|rachar|parcelei|parcelado|parcelada|parcelamos|parcelar|em\s+\d+\s*(?:x|vezes|parcelas?)|\d+\s*(?:x|vezes|parcelas?)\s+de)(?![\p{L}\p{N}])/iu
@@ -464,10 +575,19 @@ function inferTranscriptSignals(text: string): TranscriptSignals {
 
   if (amountCents === null) ambiguous.add('amount')
 
-  const decision = /\b(posso|devo|pode|dá\s+para|da\s+para|dá\s+pra|da\s+pra|cabe)\b/.test(normalized)
-  const quarantine = /\b(pensando em comprar|quero comprar|vontade de comprar|quarentena|de olho em)\b/.test(normalized)
-  const income = /\b(recebi|ganhei|vendi|entrou|trabalho extra|bico)\b/.test(normalized)
-  const loggedExpense = /\b(gastei|paguei|comprei|abasteci|guardei|reservei|mandei|coloquei)\b/.test(normalized)
+  const decision =
+    /(?<![\p{L}\p{N}])(?:posso|devo|pode|d[áa]\s+para|d[áa]\s+pra|cabe|ser[áa]\s+que\s+(?:d[áa]|posso|devo|cabe|compro|compensa|rola)|compensa\s+comprar|vale\s+a\s+pena\s+comprar)(?![\p{L}\p{N}])/u.test(normalized)
+  const quarantine =
+    /(?<![\p{L}\p{N}])(?:pensando\s+em\s+(?:comprar|pegar|trocar)|quero\s+comprar|(?:t[ôo]|estou)\s+querendo(?:\s+(?:comprar|pegar))?|querendo\s+comprar|queria\s+comprar|vontade\s+de\s+(?:comprar|pegar|pedir|ter)|deu\s+vontade\s+de\s+(?:comprar|pegar)|quarentena|de\s+olho\s+(?:em|no|na|num|numa))(?![\p{L}\p{N}])/u.test(normalized)
+  const future =
+    /(?<![\p{L}\p{N}])(?:futuro|reserva|poupan[çc]a|investimento)(?![\p{L}\p{N}])/u.test(normalized)
+  const loggedExpense =
+    /(?<![\p{L}\p{N}])(?:gastei|paguei|comprei|abasteci|guardei|reservei|mandei|coloquei|almocei|jantei|pedi|assinei)(?![\p{L}\p{N}])/u.test(normalized)
+  const strongIncome =
+    /(?<![\p{L}\p{N}])(?:recebi|ganhei|vendi|entrou|caiu|pix\s+recebido|recebi\s+(?:um\s+)?pix|transfer[êe]ncia\s+recebida|dep[óo]sito\s+recebido|me\s+pagaram|pagaram-me)(?![\p{L}\p{N}])/u.test(normalized)
+  const nominalIncome =
+    /(?<![\p{L}\p{N}])(?:sal[áa]rio|freela|freelance|bico|trabalho\s+extra|renda\s+extra|hora\s+extra|reembolso|dep[óo]sito)(?![\p{L}\p{N}])/u.test(normalized)
+  const income = strongIncome || (nominalIncome && !loggedExpense && !future)
 
   const intentSignals: TransactionIntent[] = [
     ...(decision ? ['ask_purchase_decision' as const] : []),
@@ -476,9 +596,27 @@ function inferTranscriptSignals(text: string): TranscriptSignals {
   ]
   const uniqueIntents = [...new Set(intentSignals)]
 
-  const future = /\b(futuro|reserva|poupança|poupanca|investimento)\b/.test(normalized)
-  const survival = /\b(mercado|supermercado|aluguel|remédio|remedio|conta|trabalho|trabalhar|necessidade)\b/.test(normalized)
-  const free = /\b(viagem|viajar|fim de semana|praia|passeio|restaurante|fone|tênis|tenis|lazer)\b/.test(normalized)
+  const hasHospitalityVenue =
+    /(?<![\p{L}\p{N}])(?:restaurante|bar|boteco|pub|lanchonete|pizzaria|hamburgueria|churrascaria|cafeteria|padaria|balada)(?![\p{L}\p{N}])/u.test(normalized)
+  const hasPoteLivre = /(?<![\p{L}\p{N}])pote\s+livre(?![\p{L}\p{N}])/u.test(normalized)
+  const hasWorkCommuteContext =
+    /(?<![\p{L}\p{N}])(?:trabalho|trabalhar|servi[çc]o|expediente)(?![\p{L}\p{N}])/u.test(normalized)
+  const explicitSurvival =
+    /(?<![\p{L}\p{N}])(?:mercado|supermercado|aluguel|condom[íi]nio|luz|[áa]gua|energia|internet|g[áa]s|botij[ãa]o\s+de\s+g[áa]s|farm[áa]cia|drogaria|rem[ée]dio|medicamento|trabalho|trabalhar|servi[çc]o|expediente|necessidade|sobreviv[êe]ncia)(?![\p{L}\p{N}])/u.test(normalized)
+  const contextualBillSurvival =
+    !hasHospitalityVenue
+    && !hasPoteLivre
+    && /(?<![\p{L}\p{N}])contas?(?![\p{L}\p{N}])/u.test(normalized)
+  const survival = explicitSurvival || contextualBillSurvival
+
+  const app99 = hasApp99(normalized)
+  const rideHailingFree =
+    !hasWorkCommuteContext
+    && (app99 || /(?<![\p{L}\p{N}])uber(?![\p{L}\p{N}])/u.test(normalized))
+  const explicitFree =
+    /(?<![\p{L}\p{N}])(?:viagem|viajar|fim\s+de\s+semana|praia|passeio|restaurante|bar|boteco|pub|ifood|delivery|lanche|lanchonete|padaria|pizza|pizzaria|hamb[úu]rguer|hamburgueria|a[çc]a[íi]|cinema|show|ingresso|fone|t[êe]nis|lazer|pote\s+livre)(?![\p{L}\p{N}])/u.test(normalized)
+  const free = explicitFree || rideHailingFree
+
   const categorySignals: BucketCategory[] = income
     ? ['extra_income']
     : [
@@ -489,18 +627,26 @@ function inferTranscriptSignals(text: string): TranscriptSignals {
   const uniqueCategories = [...new Set(categorySignals)]
 
   const hasRecognizableExpenseContext =
-    /\b(gasolina|combustível|combustivel|mercado|supermercado|fone|tênis|tenis)\b/.test(normalized)
-  if (uniqueIntents.length > 1) ambiguous.add('intent')
-  if (uniqueIntents.length === 0 && !hasRecognizableExpenseContext) ambiguous.add('intent')
+    app99
+    || /(?<![\p{L}\p{N}])(?:gasolina|combust[íi]vel|etanol|[áa]lcool|mercado|supermercado|farm[áa]cia|drogaria|rem[ée]dio|aluguel|condom[íi]nio|luz|[áa]gua|energia|internet|ifood|delivery|lanche|padaria|restaurante|bar|almo[çc]o|jantar|caf[ée]|uber|fone|t[êe]nis)(?![\p{L}\p{N}])/u.test(normalized)
+  const isNominalExpenseWithAmount =
+    amountCents !== null
+    && !normalized.trim().endsWith('?')
+    && hasNominalDescription(normalized)
+  const canInferNominalExpense = hasRecognizableExpenseContext || isNominalExpenseWithAmount
+
+  if (uniqueIntents.length > 1 || (strongIncome && loggedExpense)) ambiguous.add('intent')
+  if (uniqueIntents.length === 0 && !canInferNominalExpense) ambiguous.add('intent')
   if (uniqueCategories.length > 1) ambiguous.add('context')
 
-  const contextSensitive = /\b(gasolina|combustível|combustivel|comida|transporte)\b/.test(normalized)
+  const contextSensitive =
+    /(?<![\p{L}\p{N}])(?:gasolina|combust[íi]vel|etanol|[áa]lcool|comida|transporte)(?![\p{L}\p{N}])/u.test(normalized)
   if (contextSensitive && uniqueCategories.length === 0) ambiguous.add('context')
 
   return {
     intent: uniqueIntents.length === 1
       ? uniqueIntents[0]
-      : uniqueIntents.length === 0 && hasRecognizableExpenseContext
+      : uniqueIntents.length === 0 && canInferNominalExpense
         ? 'log_transaction'
         : undefined,
     type: income ? 'income' : 'expense',
