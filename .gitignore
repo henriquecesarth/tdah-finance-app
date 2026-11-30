@@ -6,5 +6,6 @@ dist-types
 .env
 .env.*
 !.env.example
+*.tsbuildinfo
 
 
