@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-ssr
+dist-types
+*.local
+.env
+.env.*
+!.env.example
+
+

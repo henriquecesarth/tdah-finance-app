@@ -1,0 +1,352 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import {
+  parseModelTransaction,
+  TransactionInterpretationError,
+} from '../src/domain/transactionInterpretation.ts'
+import { createParseTransactionHandler } from '../supabase/functions/parse-transaction/handler.ts'
+
+type ModelTransaction = {
+  intent: 'log_transaction' | 'impulse_quarantine' | 'ask_purchase_decision'
+  type: 'expense' | 'income'
+  amount: number
+  description: string
+  category: 'survival' | 'free' | 'future' | 'extra_income'
+  is_impulse: boolean
+}
+
+const expense = (
+  overrides: Partial<ModelTransaction> = {},
+): ModelTransaction => ({
+  intent: 'log_transaction',
+  type: 'expense',
+  amount: 50,
+  description: 'Mercado',
+  category: 'survival',
+  is_impulse: false,
+  ...overrides,
+})
+
+function groqPayload(content: string): Response {
+  return Response.json({
+    choices: [{ message: { content } }],
+  })
+}
+
+function mockGroq(content: string) {
+  let calls = 0
+  const fetchGroq = (async () => {
+    calls += 1
+    return groqPayload(content)
+  }) as typeof fetch
+  return {
+    fetchGroq,
+    calls: () => calls,
+  }
+}
+
+async function invoke(text: string, modelOutput: unknown) {
+  const mock = mockGroq(
+    typeof modelOutput === 'string' ? modelOutput : JSON.stringify(modelOutput),
+  )
+  const handler = createParseTransactionHandler({
+    fetchGroq: mock.fetchGroq,
+    getApiKey: () => 'test-only-key',
+  })
+  const response = await handler(new Request('http://local/parse-transaction', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  }))
+  return {
+    response,
+    body: await response.json() as Record<string, unknown>,
+    calls: mock.calls(),
+  }
+}
+
+test('interpreta registros, desejos e decisões em português com Groq mockada', async () => {
+  const cases: Array<{
+    text: string
+    output: ModelTransaction
+  }> = [
+    {
+      text: 'Gastei 50 reais no mercado',
+      output: expense(),
+    },
+    {
+      text: 'Recebi 300 reais de um trabalho extra',
+      output: expense({
+        type: 'income',
+        amount: 300,
+        description: 'Trabalho extra',
+        category: 'extra_income',
+      }),
+    },
+    {
+      text: 'Estou pensando em comprar um fone de 200 reais',
+      output: expense({
+        intent: 'impulse_quarantine',
+        amount: 200,
+        description: 'Fone',
+        category: 'free',
+        is_impulse: true,
+      }),
+    },
+    {
+      text: 'Dá para comprar um tênis de 250 reais hoje?',
+      output: expense({
+        intent: 'ask_purchase_decision',
+        amount: 250,
+        description: 'Tênis',
+        category: 'free',
+      }),
+    },
+  ]
+
+  for (const scenario of cases) {
+    const { response, body, calls } = await invoke(scenario.text, scenario.output)
+    assert.equal(response.status, 200, scenario.text)
+    assert.deepEqual(body, scenario.output, scenario.text)
+    assert.equal(calls, 1)
+  }
+})
+
+test('usa o contexto para distinguir gasolina de trabalho e de lazer', async () => {
+  const work = await invoke(
+    'Gasolina para ir trabalhar, 100 reais',
+    expense({ amount: 100, description: 'Gasolina', category: 'survival' }),
+  )
+  assert.equal(work.response.status, 200)
+  assert.equal(work.body.category, 'survival')
+
+  const leisure = await invoke(
+    'Gasolina para viajar no fim de semana, 100 reais',
+    expense({ amount: 100, description: 'Gasolina', category: 'free' }),
+  )
+  assert.equal(leisure.response.status, 200)
+  assert.equal(leisure.body.category, 'free')
+})
+
+test('as frases de gasolina sem valor pedem confirmação e não aceitam valor inventado', async () => {
+  for (const scenario of [
+    ['Gasolina para ir trabalhar', 'survival'],
+    ['Gasolina para viajar no fim de semana', 'free'],
+  ] as const) {
+    const result = await invoke(
+      scenario[0],
+      expense({ amount: 100, description: 'Gasolina', category: scenario[1] }),
+    )
+    assert.equal(result.response.status, 422)
+    assert.equal(
+      (result.body.error as { code: string }).code,
+      'confirmation_required',
+    )
+    assert.deepEqual(
+      (result.body.error as { fields: string[] }).fields,
+      ['amount'],
+    )
+  }
+})
+
+test('frase sem valor retorna erro acionável para o frontend', async () => {
+  const { response, body } = await invoke(
+    'Paguei o mercado',
+    expense({ amount: 0 }),
+  )
+  assert.equal(response.status, 422)
+  assert.deepEqual(body, {
+    error: {
+      code: 'confirmation_required',
+      message: 'Preciso que você confirme o valor. O valor precisa ser informado como um número maior que zero.',
+      confirmation_required: true,
+      fields: ['amount'],
+    },
+  })
+})
+
+test('valor negativo é rejeitado e pede correção do valor', async () => {
+  const { response, body } = await invoke(
+    'Gastei -50 reais no mercado',
+    expense({ amount: -50 }),
+  )
+  assert.equal(response.status, 422)
+  assert.equal((body.error as { code: string }).code, 'confirmation_required')
+  assert.deepEqual((body.error as { fields: string[] }).fields, ['amount'])
+})
+
+test('normaliza dinheiro para centavos usando a regra da Fase 1', async () => {
+  const { response, body } = await invoke(
+    'Gastei 10,005 reais no mercado',
+    expense({ amount: 10.005 }),
+  )
+  assert.equal(response.status, 200)
+  assert.equal(body.amount, 10.01)
+})
+
+test('rejeita resposta não JSON ou com texto fora do objeto', async () => {
+  for (const output of [
+    'não consegui entender',
+    `${JSON.stringify(expense())}\nTudo certo!`,
+    `\`\`\`json\n${JSON.stringify(expense())}\n\`\`\``,
+  ]) {
+    const { response, body } = await invoke(
+      'Gastei 50 reais no mercado',
+      output,
+    )
+    assert.equal(response.status, 502)
+    assert.equal((body.error as { code: string }).code, 'invalid_model_response')
+  }
+})
+
+test('rejeita JSON incompleto, propriedades extras e enums desconhecidos', () => {
+  const invalidValues = [
+    { ...expense(), description: undefined },
+    { ...expense(), confidence: 0.9 },
+    { ...expense(), category: 'other' },
+    { ...expense(), intent: 'save_transaction' },
+  ]
+
+  for (const value of invalidValues) {
+    assert.throws(
+      () => parseModelTransaction(JSON.stringify(value)),
+      (error: unknown) =>
+        error instanceof TransactionInterpretationError
+        && error.code === 'invalid_model_response',
+    )
+  }
+})
+
+test('executa validação de domínio depois do parse estrutural', () => {
+  assert.throws(
+    () => parseModelTransaction(JSON.stringify(expense({
+      type: 'income',
+      category: 'free',
+    }))),
+    (error: unknown) =>
+      error instanceof TransactionInterpretationError
+      && error.code === 'invalid_domain_response',
+  )
+  assert.throws(
+    () => parseModelTransaction(JSON.stringify(expense({
+      intent: 'impulse_quarantine',
+      is_impulse: false,
+    }))),
+    (error: unknown) =>
+      error instanceof TransactionInterpretationError
+      && error.code === 'invalid_domain_response',
+  )
+})
+
+test('intenção e contexto conflitantes pedem confirmação', async () => {
+  const ambiguousIntent = await invoke(
+    'Gastei 200 reais e estou pensando em comprar um fone',
+    expense({ amount: 200, description: 'Fone', category: 'free' }),
+  )
+  assert.equal(ambiguousIntent.response.status, 422)
+  assert.ok(
+    (ambiguousIntent.body.error as { fields: string[] }).fields.includes('intent'),
+  )
+
+  const ambiguousContext = await invoke(
+    'Gasolina de 100 reais',
+    expense({ amount: 100, description: 'Gasolina' }),
+  )
+  assert.equal(ambiguousContext.response.status, 422)
+  assert.ok(
+    (ambiguousContext.body.error as { fields: string[] }).fields.includes('context'),
+  )
+})
+
+test('a suíte injeta fetch da Groq e nunca depende de chamada real', async () => {
+  const mock = mockGroq(JSON.stringify(expense()))
+  const handler = createParseTransactionHandler({
+    fetchGroq: mock.fetchGroq,
+    getApiKey: () => 'test-only-key',
+  })
+  await handler(new Request('http://local/parse-transaction', {
+    method: 'POST',
+    body: JSON.stringify({ text: 'Gastei 50 reais no mercado' }),
+  }))
+  assert.equal(mock.calls(), 1)
+})
+
+test('secret ausente retorna erro controlado sem chamar o provedor', async () => {
+  let providerCalls = 0
+  const handler = createParseTransactionHandler({
+    getApiKey: () => undefined,
+    fetchGroq: (async () => {
+      providerCalls += 1
+      throw new Error('não deveria chamar o provedor')
+    }) as typeof fetch,
+  })
+
+  const response = await handler(new Request('http://local/parse-transaction', {
+    method: 'POST',
+    body: JSON.stringify({ text: 'Gastei 50 reais no mercado' }),
+  }))
+  const body = await response.json()
+
+  assert.equal(response.status, 500)
+  assert.deepEqual(body, {
+    error: {
+      code: 'provider_not_configured',
+      message: 'O serviço de interpretação não está configurado.',
+      confirmation_required: false,
+      fields: [],
+    },
+  })
+  assert.equal(providerCalls, 0)
+  assert.doesNotMatch(JSON.stringify(body), /gsk_|authorization|bearer/i)
+})
+
+test('falha do provedor não expõe secret, header ou corpo em resposta ou log', async () => {
+  const secret = 'gsk_edge_secret_that_must_not_escape'
+  const logEntries: unknown[][] = []
+  const originalConsole = {
+    error: console.error,
+    info: console.info,
+    log: console.log,
+    warn: console.warn,
+  }
+
+  console.error = (...args: unknown[]) => { logEntries.push(args) }
+  console.info = (...args: unknown[]) => { logEntries.push(args) }
+  console.log = (...args: unknown[]) => { logEntries.push(args) }
+  console.warn = (...args: unknown[]) => { logEntries.push(args) }
+
+  const handler = createParseTransactionHandler({
+    getApiKey: () => secret,
+    fetchGroq: (async (_input, init) => {
+      assert.equal(
+        (init?.headers as Record<string, string>).Authorization,
+        `Bearer ${secret}`,
+      )
+      return new Response(
+        JSON.stringify({ error: `Authorization: Bearer ${secret}` }),
+        { status: 401 },
+      )
+    }) as typeof fetch,
+  })
+
+  let response: Response
+  try {
+    response = await handler(new Request('http://local/parse-transaction', {
+      method: 'POST',
+      body: JSON.stringify({ text: 'Gastei 50 reais no mercado' }),
+    }))
+  } finally {
+    console.error = originalConsole.error
+    console.info = originalConsole.info
+    console.log = originalConsole.log
+    console.warn = originalConsole.warn
+  }
+  const body = await response.json()
+  const serialized = JSON.stringify({ body, logEntries })
+
+  assert.equal(response.status, 502)
+  assert.equal((body.error as { code: string }).code, 'provider_unavailable')
+  assert.doesNotMatch(serialized, /gsk_|authorization|bearer/i)
+  assert.deepEqual(logEntries, [])
+})

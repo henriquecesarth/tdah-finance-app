@@ -1,0 +1,350 @@
+import { fromCents, toCents } from './financialCore.ts'
+import type {
+  BucketCategory,
+  ParsedTransaction,
+  TransactionIntent,
+  TransactionType,
+} from '../types/finance.ts'
+
+export interface InterpretedTransaction extends ParsedTransaction {
+  intent: TransactionIntent
+  type: TransactionType
+}
+
+export type ConfirmationField = 'amount' | 'intent' | 'context'
+
+export type InterpretationErrorCode =
+  | 'invalid_model_response'
+  | 'invalid_domain_response'
+  | 'confirmation_required'
+
+export class TransactionInterpretationError extends Error {
+  readonly code: InterpretationErrorCode
+  readonly confirmationFields: readonly ConfirmationField[]
+
+  constructor(
+    message: string,
+    code: InterpretationErrorCode,
+    confirmationFields: readonly ConfirmationField[] = [],
+  ) {
+    super(message)
+    this.name = 'TransactionInterpretationError'
+    this.code = code
+    this.confirmationFields = confirmationFields
+  }
+
+  get confirmationRequired(): boolean {
+    return this.code === 'confirmation_required'
+  }
+}
+
+export const TRANSACTION_SYSTEM_PROMPT = `Você interpreta frases financeiras em português.
+Retorne SOMENTE um objeto JSON, sem markdown, comentários ou texto antes/depois.
+O objeto deve conter EXATAMENTE estas seis propriedades:
+{
+  "intent": "log_transaction" | "impulse_quarantine" | "ask_purchase_decision",
+  "type": "expense" | "income",
+  "amount": number,
+  "description": string,
+  "category": "survival" | "free" | "future" | "extra_income",
+  "is_impulse": boolean
+}
+
+Regras:
+- Gasto já realizado: intent "log_transaction", type "expense".
+- Renda recebida: intent "log_transaction", type "income", category "extra_income", is_impulse false.
+- Desejo ou compra ainda sendo considerada: intent "impulse_quarantine", type "expense", is_impulse true.
+- Pergunta se uma compra cabe no orçamento: intent "ask_purchase_decision", type "expense", is_impulse false.
+- Mercado, necessidades básicas e deslocamento para trabalho: category "survival".
+- Lazer, viagem e compras de estilo de vida: category "free".
+- Dinheiro guardado ou enviado para reserva: category "future", type "expense", intent "log_transaction".
+- Nunca invente um valor. Quando não houver valor, use amount 0; a aplicação pedirá confirmação.
+- Nunca calcule saldo, orçamento ou Cota Diária.`
+
+const EXPECTED_KEYS = [
+  'amount',
+  'category',
+  'description',
+  'intent',
+  'is_impulse',
+  'type',
+] as const
+const INTENTS = new Set<TransactionIntent>([
+  'log_transaction',
+  'impulse_quarantine',
+  'ask_purchase_decision',
+])
+const TYPES = new Set<TransactionType>(['expense', 'income'])
+const CATEGORIES = new Set<BucketCategory>([
+  'survival',
+  'free',
+  'future',
+  'extra_income',
+])
+
+function modelResponseError(message: string): TransactionInterpretationError {
+  return new TransactionInterpretationError(
+    `A resposta da IA não pôde ser validada: ${message}`,
+    'invalid_model_response',
+  )
+}
+
+function domainResponseError(message: string): TransactionInterpretationError {
+  return new TransactionInterpretationError(
+    `A interpretação da IA conflita com as regras financeiras: ${message}`,
+    'invalid_domain_response',
+  )
+}
+
+function normalizeMoney(amount: number): number {
+  if (!Number.isFinite(amount)) {
+    throw modelResponseError('o valor precisa ser um número finito.')
+  }
+  if (amount <= 0) {
+    confirmationError(
+      ['amount'],
+      'O valor precisa ser informado como um número maior que zero.',
+    )
+  }
+
+  const cents = toCents(amount)
+  if (cents <= 0n) {
+    confirmationError(
+      ['amount'],
+      'O valor precisa resultar em pelo menos um centavo.',
+    )
+  }
+
+  try {
+    return fromCents(cents)
+  } catch {
+    throw modelResponseError('o valor excede o intervalo monetário aceito.')
+  }
+}
+
+function assertExactKeys(value: Record<string, unknown>): void {
+  const keys = Object.keys(value).sort()
+  if (
+    keys.length !== EXPECTED_KEYS.length
+    || keys.some((key, index) => key !== EXPECTED_KEYS[index])
+  ) {
+    throw modelResponseError('o objeto deve conter exatamente as seis propriedades esperadas.')
+  }
+}
+
+function assertDomainRules(parsed: InterpretedTransaction): void {
+  if (parsed.type === 'income') {
+    if (
+      parsed.intent !== 'log_transaction'
+      || parsed.category !== 'extra_income'
+      || parsed.is_impulse
+    ) {
+      throw domainResponseError(
+        'renda deve ser um registro em extra_income e nunca uma compra por impulso.',
+      )
+    }
+    return
+  }
+
+  if (parsed.category === 'extra_income') {
+    throw domainResponseError('uma despesa não pode usar a categoria extra_income.')
+  }
+  if (parsed.intent === 'impulse_quarantine' && !parsed.is_impulse) {
+    throw domainResponseError('uma intenção de quarentena deve marcar is_impulse como true.')
+  }
+  if (parsed.intent !== 'impulse_quarantine' && parsed.is_impulse) {
+    throw domainResponseError('is_impulse só pode ser true para impulse_quarantine.')
+  }
+}
+
+/**
+ * Parses one complete JSON document and validates both its exact structure and
+ * the financial invariants. It never repairs unknown or missing model fields.
+ */
+export function parseModelTransaction(rawContent: string): InterpretedTransaction {
+  if (typeof rawContent !== 'string' || !rawContent.trim()) {
+    throw modelResponseError('a resposta está vazia.')
+  }
+
+  let value: unknown
+  try {
+    value = JSON.parse(rawContent)
+  } catch {
+    throw modelResponseError('era esperado um único objeto JSON, sem texto adicional.')
+  }
+
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw modelResponseError('a raiz deve ser um objeto JSON.')
+  }
+
+  const record = value as Record<string, unknown>
+  assertExactKeys(record)
+
+  if (typeof record.intent !== 'string' || !INTENTS.has(record.intent as TransactionIntent)) {
+    throw modelResponseError('intent contém um valor desconhecido.')
+  }
+  if (typeof record.type !== 'string' || !TYPES.has(record.type as TransactionType)) {
+    throw modelResponseError('type contém um valor desconhecido.')
+  }
+  if (typeof record.category !== 'string' || !CATEGORIES.has(record.category as BucketCategory)) {
+    throw modelResponseError('category contém um valor desconhecido.')
+  }
+  if (typeof record.amount !== 'number') {
+    throw modelResponseError('amount deve ser um número.')
+  }
+  if (typeof record.description !== 'string' || !record.description.trim()) {
+    throw modelResponseError('description deve ser um texto não vazio.')
+  }
+  if (record.description.trim().length > 120) {
+    throw modelResponseError('description excede 120 caracteres.')
+  }
+  if (typeof record.is_impulse !== 'boolean') {
+    throw modelResponseError('is_impulse deve ser boolean.')
+  }
+
+  const parsed: InterpretedTransaction = {
+    intent: record.intent as TransactionIntent,
+    type: record.type as TransactionType,
+    amount: normalizeMoney(record.amount),
+    description: record.description.trim(),
+    category: record.category as BucketCategory,
+    is_impulse: record.is_impulse,
+  }
+  assertDomainRules(parsed)
+  return parsed
+}
+
+function parseBrazilianNumber(raw: string): bigint | null {
+  const compact = raw.replace(/\s/g, '')
+  let normalized = compact
+
+  if (compact.includes(',') && compact.includes('.')) {
+    normalized = compact.replace(/\./g, '').replace(',', '.')
+  } else if (compact.includes(',')) {
+    normalized = compact.replace(',', '.')
+  }
+
+  const cents = toCents(normalized)
+  return /^-/.test(normalized) || cents !== 0n ? cents : null
+}
+
+function extractSourceAmounts(text: string): bigint[] {
+  const matches = text.match(/-?\s*\d+(?:[.\s]\d{3})*(?:,\d+)?|-?\s*\d+(?:\.\d+)?/g) ?? []
+  const amounts = matches
+    .map((match) => parseBrazilianNumber(match))
+    .filter((value): value is bigint => value !== null)
+  return [...new Set(amounts)]
+}
+
+type TranscriptSignals = {
+  intent?: TransactionIntent
+  type?: TransactionType
+  category?: BucketCategory
+  ambiguous: ConfirmationField[]
+  amountCents?: bigint
+}
+
+function inferTranscriptSignals(text: string): TranscriptSignals {
+  const normalized = text.toLocaleLowerCase('pt-BR')
+  const amounts = extractSourceAmounts(normalized)
+  const ambiguous = new Set<ConfirmationField>()
+
+  if (amounts.length !== 1 || amounts[0] <= 0n) ambiguous.add('amount')
+
+  const decision = /\b(posso|devo|pode|dá\s+para|da\s+para|dá\s+pra|da\s+pra|cabe)\b/.test(normalized)
+  const quarantine = /\b(pensando em comprar|quero comprar|vontade de comprar|quarentena|de olho em)\b/.test(normalized)
+  const income = /\b(recebi|ganhei|vendi|entrou|trabalho extra|bico)\b/.test(normalized)
+  const loggedExpense = /\b(gastei|paguei|comprei|abasteci|guardei|reservei|mandei|coloquei)\b/.test(normalized)
+
+  const intentSignals: TransactionIntent[] = [
+    ...(decision ? ['ask_purchase_decision' as const] : []),
+    ...(quarantine ? ['impulse_quarantine' as const] : []),
+    ...(income || loggedExpense ? ['log_transaction' as const] : []),
+  ]
+  const uniqueIntents = [...new Set(intentSignals)]
+
+  const future = /\b(futuro|reserva|poupança|poupanca|investimento)\b/.test(normalized)
+  const survival = /\b(mercado|supermercado|aluguel|remédio|remedio|conta|trabalho|trabalhar|necessidade)\b/.test(normalized)
+  const free = /\b(viagem|viajar|fim de semana|praia|passeio|restaurante|fone|tênis|tenis|lazer)\b/.test(normalized)
+  const categorySignals: BucketCategory[] = income
+    ? ['extra_income']
+    : [
+        ...(future ? ['future' as const] : []),
+        ...(survival ? ['survival' as const] : []),
+        ...(free ? ['free' as const] : []),
+      ]
+  const uniqueCategories = [...new Set(categorySignals)]
+
+  const hasRecognizableExpenseContext =
+    /\b(gasolina|combustível|combustivel|mercado|supermercado|fone|tênis|tenis)\b/.test(normalized)
+  if (uniqueIntents.length > 1) ambiguous.add('intent')
+  if (uniqueIntents.length === 0 && !hasRecognizableExpenseContext) ambiguous.add('intent')
+  if (uniqueCategories.length > 1) ambiguous.add('context')
+
+  const contextSensitive = /\b(gasolina|combustível|combustivel|comida|transporte)\b/.test(normalized)
+  if (contextSensitive && uniqueCategories.length === 0) ambiguous.add('context')
+
+  return {
+    intent: uniqueIntents.length === 1
+      ? uniqueIntents[0]
+      : uniqueIntents.length === 0 && hasRecognizableExpenseContext
+        ? 'log_transaction'
+        : undefined,
+    type: income ? 'income' : 'expense',
+    category: uniqueCategories.length === 1 ? uniqueCategories[0] : undefined,
+    ambiguous: [...ambiguous],
+    amountCents: amounts.length === 1 && amounts[0] > 0n ? amounts[0] : undefined,
+  }
+}
+
+function confirmationError(fields: readonly ConfirmationField[], detail: string): never {
+  const labels: Record<ConfirmationField, string> = {
+    amount: 'o valor',
+    intent: 'a intenção',
+    context: 'o contexto/categoria',
+  }
+  const readable = fields.map((field) => labels[field]).join(', ')
+  throw new TransactionInterpretationError(
+    `Preciso que você confirme ${readable}. ${detail}`,
+    'confirmation_required',
+    fields,
+  )
+}
+
+/**
+ * Checks the validated model output against deterministic evidence in the
+ * original transcript. Mismatches are surfaced for user confirmation.
+ */
+export function validateTransactionContext(
+  text: string,
+  parsed: InterpretedTransaction,
+): InterpretedTransaction {
+  const signals = inferTranscriptSignals(text)
+  if (signals.ambiguous.length > 0) {
+    confirmationError(
+      signals.ambiguous,
+      'Diga de forma direta o valor e se foi um gasto, uma renda, um desejo ou uma pergunta de compra.',
+    )
+  }
+
+  const mismatches = new Set<ConfirmationField>()
+  if (signals.amountCents !== toCents(parsed.amount)) mismatches.add('amount')
+  if (signals.intent && signals.intent !== parsed.intent) mismatches.add('intent')
+  if (signals.type && signals.type !== parsed.type) mismatches.add('intent')
+  if (signals.category && signals.category !== parsed.category) mismatches.add('context')
+
+  if (mismatches.size > 0) {
+    confirmationError(
+      [...mismatches],
+      'A interpretação não corresponde claramente ao que foi dito.',
+    )
+  }
+  return parsed
+}
+
+export function interpretModelResponse(
+  text: string,
+  rawContent: string,
+): InterpretedTransaction {
+  return validateTransactionContext(text, parseModelTransaction(rawContent))
+}

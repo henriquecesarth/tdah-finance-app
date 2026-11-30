@@ -1,0 +1,767 @@
+import { useState, useEffect } from 'react'
+import {
+  Palette,
+  User,
+  Volume2,
+  Vibrate,
+  Download,
+  LogOut,
+  Smartphone,
+  Check,
+  Plus,
+  Trash2,
+  Save,
+  Sparkles,
+  ShieldCheck,
+  Share2,
+  BellRing,
+} from 'lucide-react'
+import type { UserProfile, FixedExpense, Transaction, ImpulseItem } from '../../types/finance'
+import type { ThemeId } from '../../theme'
+import {
+  addFixedExpense,
+  deleteFixedExpense,
+  saveUserProfile,
+} from '../../services/financeService'
+import {
+  isSoundEnabled,
+  setSoundEnabled,
+  isHapticEnabled,
+  setHapticEnabled,
+  playSuccessChime,
+  triggerHaptic,
+} from '../../utils/feedback'
+import { usePWAInstall } from '../../hooks/usePWAInstall'
+import { exportUserDataAsJSON } from '../../utils/exportData'
+import { BucketManager } from './BucketManager'
+import { SubscriptionReviewModal } from '../subscriptions/SubscriptionReviewModal'
+import { ResetConfirmationModal } from './ResetConfirmationModal'
+import { isBudgetReminderEnabled, setBudgetReminderEnabled } from '../../services/notificationService'
+import { resetUserData } from '../../services/userService'
+import { getActiveUserId } from '../../services/financeService'
+
+interface SettingsScreenProps {
+  currentTheme: ThemeId
+  onThemeChange: (theme: ThemeId) => void
+  profile: UserProfile | null
+  fixedExpenses: FixedExpense[]
+  transactions: Transaction[]
+  impulseItems: ImpulseItem[]
+  onProfileUpdated: () => void
+  userEmail?: string | null
+  onSignOut?: () => void
+}
+
+function formatCurrency(val: number) {
+  return val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+}
+
+export function SettingsScreen({
+  currentTheme,
+  onThemeChange,
+  profile,
+  fixedExpenses,
+  transactions,
+  impulseItems,
+  onProfileUpdated,
+  userEmail,
+  onSignOut,
+}: SettingsScreenProps) {
+  // ── Financial profile local edit state ────────────────────────────
+  const [incomeType, setIncomeType] = useState<'fixed' | 'variable_hourly' | 'sporadic'>(
+    profile?.incomeType ?? 'fixed'
+  )
+  const [income, setIncome] = useState<string>(profile ? String(profile.monthlyIncome) : '3500')
+  const [workHours, setWorkHours] = useState<string>(
+    profile ? String(profile.monthlyHours ?? profile.workHoursPerMonth ?? 220) : '220'
+  )
+  const [savingsGoal, setSavingsGoal] = useState<number>(profile ? profile.savingsGoalPercent : 10)
+  const [enableTithe, setEnableTithe] = useState<boolean>(profile?.enableTithe ?? false)
+  const [tithePercentage, setTithePercentage] = useState<number>(profile?.tithePercentage ?? 10)
+  const [isSavingFinancials, setIsSavingFinancials] = useState(false)
+  const [financialSavedSuccess, setFinancialSavedSuccess] = useState(false)
+
+  // ── Display Name local edit state ─────────────────────────────────
+  const [displayNameInput, setDisplayNameInput] = useState<string>(profile?.displayName ?? '')
+  const [isSavingName, setIsSavingName] = useState(false)
+  const [nameSavedSuccess, setNameSavedSuccess] = useState(false)
+
+  // ── Add fixed expense local state ──────────────────────────────────
+  const [newExpenseTitle, setNewExpenseTitle] = useState('')
+  const [newExpenseAmount, setNewExpenseAmount] = useState('')
+  const [newExpenseCategory, setNewExpenseCategory] = useState<FixedExpense['category']>('other')
+  const [isAddingExpense, setIsAddingExpense] = useState(false)
+  const [isSubscriptionReviewOpen, setIsSubscriptionReviewOpen] = useState(false)
+  const [isResetModalOpen, setIsResetModalOpen] = useState(false)
+
+  // ── ADHD Sensitivity Toggles state ────────────────────────────────
+  const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled())
+  const [hapticsOn, setHapticsOn] = useState<boolean>(() => isHapticEnabled())
+  const [budgetRemindersOn, setBudgetRemindersOn] = useState<boolean>(() => isBudgetReminderEnabled())
+
+  // ── PWA Install Hook ──────────────────────────────────────────────
+  const { isStandalone, isIOS, canInstallAndroid, triggerInstallPrompt } = usePWAInstall()
+
+  // Sync profile when loaded
+  useEffect(() => {
+    if (profile) {
+      setIncomeType(profile.incomeType ?? 'fixed')
+      setIncome(String(profile.monthlyIncome))
+      setWorkHours(String(profile.monthlyHours ?? profile.workHoursPerMonth ?? 220))
+      setSavingsGoal(profile.savingsGoalPercent)
+      setEnableTithe(profile.enableTithe ?? false)
+      setTithePercentage(profile.tithePercentage ?? 10)
+      setDisplayNameInput(profile.displayName ?? '')
+    }
+  }, [profile])
+
+  // ── Toggle Sound ──────────────────────────────────────────────────
+  function handleToggleSound() {
+    const next = !soundOn
+    setSoundOn(next)
+    setSoundEnabled(next)
+    if (next) playSuccessChime()
+  }
+
+  // ── Toggle Haptics ────────────────────────────────────────────────
+  function handleToggleHaptics() {
+    const next = !hapticsOn
+    setHapticsOn(next)
+    setHapticEnabled(next)
+    if (next) triggerHaptic(100)
+  }
+
+  async function handleToggleBudgetReminders() {
+    const enabled = await setBudgetReminderEnabled(!budgetRemindersOn)
+    setBudgetRemindersOn(enabled)
+    if (enabled) triggerHaptic(40)
+  }
+
+  // ── Save Financial Settings ────────────────────────────────────────
+  async function handleSaveFinancials(e: React.FormEvent) {
+    e.preventDefault()
+    setIsSavingFinancials(true)
+    triggerHaptic(40)
+
+    const numIncome = parseFloat(income.replace(',', '.')) || 0
+    const numHours = parseInt(workHours, 10) || 220
+    const hourlyRate = numIncome > 0 && numHours > 0 ? numIncome / numHours : 0
+
+    const res = await saveUserProfile({
+      incomeType,
+      monthlyIncome: numIncome,
+      workHoursPerMonth: numHours,
+      monthlyHours: numHours,
+      hourlyRate,
+      savingsGoalPercent: savingsGoal,
+      enableTithe,
+      tithePercentage,
+      onboardingCompleted: true,
+      theme: currentTheme,
+    })
+
+    setIsSavingFinancials(false)
+
+    if (res.success) {
+      playSuccessChime()
+      setFinancialSavedSuccess(true)
+      onProfileUpdated()
+      setTimeout(() => setFinancialSavedSuccess(false), 2500)
+    }
+  }
+
+  // ── Save Display Name ─────────────────────────────────────────────
+  async function handleSaveDisplayName(e: React.FormEvent) {
+    e.preventDefault()
+    setIsSavingName(true)
+    triggerHaptic(40)
+
+    const res = await saveUserProfile({
+      displayName: displayNameInput.trim() || 'por aqui',
+    })
+
+    setIsSavingName(false)
+
+    if (res.success) {
+      playSuccessChime()
+      setNameSavedSuccess(true)
+      onProfileUpdated()  // propagates to App → Header instantly
+      setTimeout(() => setNameSavedSuccess(false), 2500)
+    }
+  }
+
+  // ── Add Fixed Expense ──────────────────────────────────────────────
+  async function handleAddExpense(e: React.FormEvent) {
+    e.preventDefault()
+    if (!newExpenseTitle.trim() || !newExpenseAmount) return
+
+    const amt = parseFloat(newExpenseAmount.replace(',', '.')) || 0
+    if (amt <= 0) return
+
+    setIsAddingExpense(true)
+    const res = await addFixedExpense(newExpenseTitle, amt, null, newExpenseCategory)
+    setIsAddingExpense(false)
+
+    if (res.success) {
+      setNewExpenseTitle('')
+      setNewExpenseAmount('')
+      setNewExpenseCategory('other')
+      playSuccessChime()
+      triggerHaptic(30)
+      onProfileUpdated()
+    }
+  }
+
+  // ── Delete Fixed Expense ───────────────────────────────────────────
+  async function handleDeleteExpense(id: string) {
+    triggerHaptic(40)
+    const res = await deleteFixedExpense(id)
+    if (res.success) {
+      onProfileUpdated()
+    }
+  }
+
+  // ── Export JSON ───────────────────────────────────────────────────
+  function handleExportData() {
+    triggerHaptic(50)
+    playSuccessChime()
+    exportUserDataAsJSON({
+      profile,
+      fixedExpenses,
+      transactions,
+      impulseItems,
+    })
+  }
+
+  // ── Logout ────────────────────────────────────────────────────────
+  function handleLogout() {
+    triggerHaptic(60)
+    if (onSignOut) {
+      onSignOut()
+    } else {
+      alert('Sessão encerrada com carinho! Volte quando quiser. 🌿')
+    }
+  }
+
+  async function handleResetUserData() {
+    const userId = await getActiveUserId()
+    const result = await resetUserData(userId)
+    if (!result.success) throw new Error(result.error)
+    setIsResetModalOpen(false)
+    onProfileUpdated()
+  }
+
+  return (
+    <div className="px-5 mt-4 pb-40 space-y-6 font-sans animate-modal-slide-up">
+      {/* Title */}
+      <div>
+        <h2 className="text-xl font-bold text-theme-primary">Configurações & Ajustes</h2>
+        <p className="text-xs text-theme-secondary">
+          Personalize o app no seu ritmo: zero julgamentos, zero estresse. 🌿
+        </p>
+      </div>
+
+      {/* 🎨 1. SEÇÃO DE APARÊNCIA (THEME SWITCHER) */}
+      <section className="p-5 rounded-card bg-theme-surface border border-theme-border shadow-card space-y-4">
+        <div className="flex items-center gap-2 text-theme-primary">
+          <Palette className="w-5 h-5 text-theme-sage" />
+          <h3 className="font-bold text-base">Aparência e Tema</h3>
+        </div>
+        <p className="text-xs text-theme-secondary">
+          Escolha a paleta de cores que te traz mais calma e foco.
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          {/* Cottagecore Option */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(30)
+              onThemeChange('cottagecore')
+            }}
+            className={`
+              relative text-left p-4 rounded-2xl border transition-all duration-200
+              ${
+                currentTheme === 'cottagecore'
+                  ? 'border-theme-sage bg-theme-surface-alt ring-2 ring-theme-sage/30 shadow-md'
+                  : 'border-theme-border bg-theme-surface hover:border-theme-border-strong'
+              }
+            `}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-bold text-sm text-[#3A322C]">Cottagecore</span>
+              {currentTheme === 'cottagecore' && (
+                <div className="w-6 h-6 rounded-full bg-[#87A96B] flex items-center justify-center text-white">
+                  <Check size={14} strokeWidth={3} />
+                </div>
+              )}
+            </div>
+            <p className="text-xs text-[#7A6F65] mb-3 leading-relaxed">
+              Creme, sálvia e terracota — acolhedor como uma tarde no campo.
+            </p>
+            {/* Color Swatches */}
+            <div className="flex items-center gap-1.5">
+              <span className="w-5 h-5 rounded-full bg-[#FDFDF9] border border-[#CEC8BC]" />
+              <span className="w-5 h-5 rounded-full bg-[#87A96B]" />
+              <span className="w-5 h-5 rounded-full bg-[#DDA15E]" />
+              <span className="w-5 h-5 rounded-full bg-[#F4ACB7]" />
+            </div>
+          </button>
+
+          {/* Dark Cozy Option */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(30)
+              onThemeChange('dark-cozy')
+            }}
+            className={`
+              relative text-left p-4 rounded-2xl border transition-all duration-200
+              ${
+                currentTheme === 'dark-cozy'
+                  ? 'border-theme-sage bg-[#2A2521] ring-2 ring-theme-sage/30 shadow-md text-[#F3EFE6]'
+                  : 'border-theme-border bg-[#2A2521]/60 hover:border-theme-border-strong text-[#F3EFE6]'
+              }
+            `}
+          >
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-bold text-sm text-[#F3EFE6]">Dark Cozy</span>
+              {currentTheme === 'dark-cozy' && (
+                <div className="w-6 h-6 rounded-full bg-[#6B8E62] flex items-center justify-center text-white">
+                  <Check size={14} strokeWidth={3} />
+                </div>
+              )}
+            </div>
+            <p className="text-xs text-[#B0A696] mb-3 leading-relaxed">
+              Café espresso e madeira escura — relaxante e suave para a visão.
+            </p>
+            {/* Color Swatches */}
+            <div className="flex items-center gap-1.5">
+              <span className="w-5 h-5 rounded-full bg-[#1E1B18] border border-[#3D3630]" />
+              <span className="w-5 h-5 rounded-full bg-[#6B8E62]" />
+              <span className="w-5 h-5 rounded-full bg-[#E0A96D]" />
+              <span className="w-5 h-5 rounded-full bg-[#E08D98]" />
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <SubscriptionReviewModal
+        isOpen={isSubscriptionReviewOpen}
+        expenses={fixedExpenses.filter((expense) => ['assinatura', 'streaming', 'serviço'].includes(expense.category ?? 'other'))}
+        onClose={() => setIsSubscriptionReviewOpen(false)}
+        onUpdated={onProfileUpdated}
+      />
+
+      <ResetConfirmationModal
+        isOpen={isResetModalOpen}
+        onClose={() => setIsResetModalOpen(false)}
+        onConfirm={handleResetUserData}
+      />
+
+      <BucketManager onChanged={onProfileUpdated} />
+
+      {/* 👤 2. SEÇÃO DE PERFIL E FINANÇAS */}
+      <section className="p-5 rounded-card bg-theme-surface border border-theme-border shadow-card space-y-4">
+        <div className="flex items-center gap-2 text-theme-primary">
+          <User className="w-5 h-5 text-theme-sage" />
+          <h3 className="font-bold text-base">Perfil e Finanças</h3>
+        </div>
+        <p className="text-xs text-theme-secondary">
+          Ajuste seu apelido, renda mensal, horas de trabalho e despesas do Pote Sobrevivência.
+        </p>
+
+        {/* Nome Preferido */}
+        <form onSubmit={handleSaveDisplayName} className="space-y-3 pb-4 border-b border-theme-border">
+          <div>
+            <label className="block text-xs font-semibold text-theme-primary mb-1">
+              Como prefere ser chamado(a)
+            </label>
+            <input
+              type="text"
+              value={displayNameInput}
+              onChange={(e) => setDisplayNameInput(e.target.value)}
+              placeholder="Seu nome ou apelido (ex: Leo, Carol, Babi...)"
+              className="w-full px-3 py-2.5 rounded-xl border border-theme-border bg-theme-bg text-theme-primary text-sm focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={isSavingName}
+            className="w-full py-2.5 px-4 rounded-xl bg-theme-sage text-white font-bold text-sm hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-sm"
+          >
+            {nameSavedSuccess ? (
+              <>
+                <Check size={16} strokeWidth={3} />
+                <span>Nome salvo! 🌿</span>
+              </>
+            ) : (
+              <>
+                <Save size={16} />
+                <span>{isSavingName ? 'Salvando...' : 'Salvar Nome'}</span>
+              </>
+            )}
+          </button>
+        </form>
+
+        <form onSubmit={handleSaveFinancials} className="space-y-3 pt-1">
+          <div className="rounded-2xl border border-theme-sage/30 bg-theme-sage-light p-3.5 space-y-2">
+            <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <span className="text-xs font-bold text-theme-sage-text">Separar Dízimo/Contribuição automaticamente?</span>
+              <input type="checkbox" checked={enableTithe} onChange={(e) => setEnableTithe(e.target.checked)} className="h-5 w-5 accent-theme-sage cursor-pointer" />
+            </label>
+            {enableTithe && (
+              <div className="flex items-center gap-2 text-xs text-theme-sage-text">
+                <span>Percentual</span>
+                <input type="number" min="0" max="100" step="0.5" value={tithePercentage} onChange={(e) => setTithePercentage(Number(e.target.value))} className="w-16 px-2 py-1 rounded-lg border border-theme-sage/40 bg-theme-bg text-theme-primary" />
+                <span>% da renda, separado antes dos outros potes.</span>
+              </div>
+            )}
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-theme-primary mb-1">
+              Modelo de Renda
+            </label>
+            <select
+              value={incomeType}
+              onChange={(e) => setIncomeType(e.target.value as any)}
+              className="w-full px-3 py-2.5 rounded-xl border border-theme-border bg-theme-bg text-theme-primary text-sm focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+            >
+              <option value="fixed">🟢 Salário / Renda Fixa</option>
+              <option value="variable_hourly">🟢 Ganho por Hora / Carga Horária Variável</option>
+              <option value="sporadic">🟢 Entradas Avulsas / Sem Rotina Fixo</option>
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-theme-primary mb-1">
+                Renda Mensal Estimada (R$)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={income}
+                onChange={(e) => setIncome(e.target.value)}
+                placeholder="Ex: 3500"
+                className="w-full px-3 py-2.5 rounded-xl border border-theme-border bg-theme-bg text-theme-primary text-sm focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-theme-primary mb-1">
+                Carga Horária Mensal (Horas)
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="400"
+                value={workHours}
+                onChange={(e) => setWorkHours(e.target.value)}
+                placeholder="220 (Padrão CLT)"
+                className="w-full px-3 py-2.5 rounded-xl border border-theme-border bg-theme-bg text-theme-primary text-sm focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex justify-between items-center mb-1">
+              <label className="text-xs font-semibold text-theme-primary">
+                Meta de Poupança (Pote Futuro)
+              </label>
+              <span className="text-xs font-bold text-theme-sage">{savingsGoal}%</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="50"
+              step="5"
+              value={savingsGoal}
+              onChange={(e) => setSavingsGoal(Number(e.target.value))}
+              className="w-full accent-theme-sage cursor-pointer"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={isSavingFinancials}
+            className="w-full py-2.5 px-4 rounded-xl bg-theme-sage text-white font-bold text-sm hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-sm"
+          >
+            {financialSavedSuccess ? (
+              <>
+                <Check size={16} strokeWidth={3} />
+                <span>Salvo com sucesso! 🌿</span>
+              </>
+            ) : (
+              <>
+                <Save size={16} />
+                <span>{isSavingFinancials ? 'Salvando...' : 'Salvar Alterações'}</span>
+              </>
+            )}
+          </button>
+        </form>
+
+        <button
+          type="button"
+          onClick={() => setIsSubscriptionReviewOpen(true)}
+          className="w-full py-3 rounded-2xl border border-theme-sage/30 bg-theme-sage-light text-theme-sage-text font-bold text-sm hover:opacity-90 transition-all"
+        >
+          🧹 Limpeza de Primavera — revisar assinaturas
+        </button>
+
+        {/* Dynamic List of Fixed Expenses */}
+        <div className="pt-3 border-t border-theme-border space-y-3">
+          <div className="flex items-center justify-between">
+            <h4 className="font-bold text-xs uppercase tracking-wider text-theme-secondary">
+              Contas Fixas (Pote Sobrevivência)
+            </h4>
+            <span className="text-xs font-bold text-theme-primary">
+              Total: {formatCurrency(fixedExpenses.reduce((acc, curr) => acc + curr.amount, 0))}
+            </span>
+          </div>
+
+          {fixedExpenses.length === 0 ? (
+            <p className="text-xs text-theme-muted italic">Nenhuma conta fixa cadastrada ainda.</p>
+          ) : (
+            <div className="space-y-2">
+              {fixedExpenses.map((exp) => (
+                <div
+                  key={exp.id}
+                  className="flex items-center justify-between p-3 rounded-xl bg-theme-surface-alt border border-theme-border"
+                >
+                  <div>
+                    <p className="text-xs font-bold text-theme-primary">{exp.title}</p>
+                    <p className="text-[11px] text-theme-secondary">
+                      {formatCurrency(exp.amount)} / mês
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteExpense(exp.id)}
+                    className="p-1.5 text-theme-muted hover:text-theme-danger transition-colors rounded-lg hover:bg-theme-bg"
+                    title="Excluir conta fixa"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Add Fixed Expense Form */}
+          <form onSubmit={handleAddExpense} className="flex gap-2 pt-1">
+            <input
+              type="text"
+              placeholder="Ex: Luz, Internet"
+              value={newExpenseTitle}
+              onChange={(e) => setNewExpenseTitle(e.target.value)}
+              className="flex-1 px-3 py-2 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+            />
+            <select
+              value={newExpenseCategory}
+              onChange={(e) => setNewExpenseCategory(e.target.value as FixedExpense['category'])}
+              aria-label="Categoria da despesa fixa"
+              className="w-28 px-2 py-2 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary"
+            >
+              <option value="other">Conta</option>
+              <option value="assinatura">Assinatura</option>
+              <option value="streaming">Streaming</option>
+              <option value="serviço">Serviço</option>
+            </select>
+            <input
+              type="number"
+              step="0.01"
+              placeholder="R$ Valor"
+              value={newExpenseAmount}
+              onChange={(e) => setNewExpenseAmount(e.target.value)}
+              className="w-24 px-3 py-2 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+            />
+            <button
+              type="submit"
+              disabled={isAddingExpense || !newExpenseTitle.trim() || !newExpenseAmount}
+              className="p-2 rounded-xl bg-theme-sage text-white hover:opacity-90 disabled:opacity-50 transition-all flex items-center justify-center min-w-[36px]"
+              title="Adicionar conta fixa"
+            >
+              <Plus size={18} />
+            </button>
+          </form>
+        </div>
+      </section>
+
+      {/* 🔔 3. SEÇÃO DE SENSIBILIDADE E FEEDBACK (TDAH) */}
+      <section className="p-5 rounded-card bg-theme-surface border border-theme-border shadow-card space-y-4">
+        <div className="flex items-center gap-2 text-theme-primary">
+          <Sparkles className="w-5 h-5 text-theme-sage" />
+          <h3 className="font-bold text-base">Sensibilidade & Dopamina</h3>
+        </div>
+        <p className="text-xs text-theme-secondary">
+          Ative ou desative retornos táteis e sonoros de acordo com o seu nível de estimulação ideal.
+        </p>
+
+        <div className="space-y-3 pt-1">
+          {/* Sound Toggle */}
+          <div className="flex items-center justify-between p-3.5 rounded-xl bg-theme-surface-alt border border-theme-border">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-theme-sage-light text-theme-sage-text">
+                <Volume2 size={18} />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-theme-primary">Efeitos Sonoros</p>
+                <p className="text-[11px] text-theme-secondary">
+                  Sons suaves de confirmação e vitória (Web Audio)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              className={`
+                w-12 h-6 rounded-full transition-colors p-0.5 flex items-center
+                ${soundOn ? 'bg-theme-sage justify-end' : 'bg-theme-border justify-start'}
+              `}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow-sm" />
+            </button>
+          </div>
+
+          {/* Haptics Toggle */}
+          <div className="flex items-center justify-between p-3.5 rounded-xl bg-theme-surface-alt border border-theme-border">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-theme-terra-light text-theme-terra-text">
+                <Vibrate size={18} />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-theme-primary">Vibração Tátil (Android)</p>
+                <p className="text-[11px] text-theme-secondary">
+                  Pequeno pulso de resposta ao tocar em botões
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleHaptics}
+              className={`
+                w-12 h-6 rounded-full transition-colors p-0.5 flex items-center
+                ${hapticsOn ? 'bg-theme-sage justify-end' : 'bg-theme-border justify-start'}
+              `}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow-sm" />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 rounded-xl bg-theme-surface-alt border border-theme-border">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-theme-gold-light text-theme-gold-text"><BellRing size={18} /></div>
+              <div>
+                <p className="text-xs font-bold text-theme-primary">Receber lembretes carinhosos sobre meu orçamento</p>
+                <p className="text-[11px] text-theme-secondary">Prometemos enviar apenas 2 notificações por semana para te manter no controle sem estresse.</p>
+              </div>
+            </div>
+            <button type="button" onClick={() => void handleToggleBudgetReminders()} aria-pressed={budgetRemindersOn} className={`w-12 h-6 rounded-full transition-colors p-0.5 flex items-center ${budgetRemindersOn ? 'bg-theme-sage justify-end' : 'bg-theme-border justify-start'}`}>
+              <span className="w-5 h-5 rounded-full bg-white shadow-sm" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 📱 4. GUIA DE INSTALAÇÃO PWA */}
+      <section className="p-5 rounded-card bg-theme-surface border border-theme-border shadow-card space-y-3">
+        <div className="flex items-center gap-2 text-theme-primary">
+          <Smartphone className="w-5 h-5 text-theme-sage" />
+          <h3 className="font-bold text-base">Instalação do Aplicativo</h3>
+        </div>
+
+        {isStandalone ? (
+          <div className="flex items-center gap-3 p-3.5 rounded-xl bg-theme-sage-light border border-theme-sage/30 text-theme-sage-text">
+            <ShieldCheck size={22} className="shrink-0" />
+            <div>
+              <p className="text-xs font-bold">App instalado e rodando em modo standalone! 🌿</p>
+              <p className="text-[11px] opacity-90">
+                Você está utilizando a experiência PWA completa com suporte offline.
+              </p>
+            </div>
+          </div>
+        ) : canInstallAndroid ? (
+          <div className="space-y-2">
+            <p className="text-xs text-theme-secondary leading-relaxed">
+              Instale o Minhas Finanças na sua tela inicial para acesso instantâneo sem abrir o navegador.
+            </p>
+            <button
+              type="button"
+              onClick={triggerInstallPrompt}
+              className="w-full py-2.5 px-4 rounded-xl bg-theme-sage text-white font-bold text-sm hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-sm"
+            >
+              <Smartphone size={16} />
+              <span>Instalar Aplicativo na Tela Inicial</span>
+            </button>
+          </div>
+        ) : isIOS ? (
+          <div className="p-3.5 rounded-xl bg-theme-surface-alt border border-theme-border space-y-2">
+            <p className="text-xs font-bold text-theme-primary flex items-center gap-1.5">
+              <span>📱 Como instalar no iOS (iPhone / iPad):</span>
+            </p>
+            <ol className="text-xs text-theme-secondary space-y-1.5 pl-4 list-decimal leading-relaxed">
+              <li>
+                Toque no ícone de <strong>Compartilhar</strong> <Share2 size={12} className="inline mx-0.5" /> do Safari na barra inferior.
+              </li>
+              <li>
+                Role para baixo e selecione <strong>"Adicionar à Tela de Início"</strong>.
+              </li>
+            </ol>
+          </div>
+        ) : (
+          <p className="text-xs text-theme-secondary leading-relaxed">
+            Dica: Para instalar como aplicativo no computador ou celular, clique no ícone de download/instalação na barra de endereço do seu navegador.
+          </p>
+        )}
+      </section>
+
+      {/* 🔒 5. SEÇÃO DE SEGURANÇA E DADOS */}
+      <section className="p-5 rounded-card bg-theme-surface border border-theme-border shadow-card space-y-4">
+        <div className="flex items-center gap-2 text-theme-primary">
+          <ShieldCheck className="w-5 h-5 text-theme-sage" />
+          <h3 className="font-bold text-base">Privacidade e Conta</h3>
+        </div>
+
+        <div className="p-3 rounded-xl bg-theme-surface-alt border border-theme-border text-xs text-theme-secondary space-y-1">
+          <p className="font-bold text-theme-primary">Conta Conectada:</p>
+          <p className="font-mono text-[11px] text-theme-muted">
+            {userEmail ? `${userEmail} (Supabase Auth)` : 'alicia@exemplo.com (Modo Demonstrativo)'}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          {/* Export JSON button */}
+          <button
+            type="button"
+            onClick={handleExportData}
+            className="py-2.5 px-4 rounded-xl border border-theme-border bg-theme-surface hover:bg-theme-surface-alt text-theme-primary font-semibold text-xs transition-all flex items-center justify-center gap-2"
+          >
+            <Download size={15} className="text-theme-sage" />
+            <span>Exportar Meus Dados (JSON)</span>
+          </button>
+
+          {/* Logout button */}
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="py-2.5 px-4 rounded-xl border border-theme-danger-light bg-theme-danger-light/30 hover:bg-theme-danger-light text-theme-danger font-semibold text-xs transition-all flex items-center justify-center gap-2"
+          >
+            <LogOut size={15} />
+            <span>Sair da Conta</span>
+          </button>
+        </div>
+      </section>
+
+      <section className="p-5 rounded-card bg-theme-surface border border-theme-border shadow-card space-y-3">
+        <h3 className="font-bold text-base text-theme-primary">Área de Recomeço</h3>
+        <p className="text-xs text-theme-secondary leading-relaxed">Apaga seu histórico e permite refazer o questionário inicial com a página totalmente em branco.</p>
+        <button type="button" onClick={() => setIsResetModalOpen(true)} className="w-full py-3 rounded-2xl border border-theme-border font-bold text-sm text-white hover:opacity-90" style={{ background: '#DDA15E' }}>
+          Recomeçar do Zero 🌿
+        </button>
+      </section>
+    </div>
+  )
+}

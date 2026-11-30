@@ -1,0 +1,318 @@
+@import "tailwindcss";
+
+/* ══════════════════════════════════════════════════════════════
+   TDAH Finance — Design System
+   Theme Architecture: data-theme attribute on <html> / root div
+   ══════════════════════════════════════════════════════════════ */
+
+/* ─────────────────────────────────────────────────────────────
+   COTTAGECORE THEME (default)
+   All CSS custom properties consumed by utility classes below.
+   To add a new theme, create a new [data-theme="X"] block with
+   the same property names and different values.
+   ───────────────────────────────────────────────────────────── */
+:root,
+[data-theme="cottagecore"] {
+  /* Backgrounds */
+  --color-bg:           #FDFDF9;
+  --color-surface:      #FAF6F0;
+  --color-surface-alt:  #F5EFE6;
+
+  /* Borders */
+  --color-border:       #E6E1D5;
+  --color-border-strong: #CEC8BC;
+
+  /* Text */
+  --color-text-primary:   #3A322C;
+  --color-text-secondary: #7A6F65;
+  --color-text-muted:     #B0A89E;
+
+  /* Accent — Sage Green (Sobrevivência + primary CTA) */
+  --color-sage:       #87A96B;
+  --color-sage-light: #EAF2E3;
+  --color-sage-text:  #4A6B35;
+
+  /* Accent — Terracota (Quarentena + warnings) */
+  --color-terra:       #DDA15E;
+  --color-terra-light: #FBF0E3;
+  --color-terra-text:  #8A5A2A;
+
+  /* Accent — Rosa Seco (Livre + joy) */
+  --color-rose:       #F4ACB7;
+  --color-rose-light: #FDF0F3;
+  --color-rose-text:  #8C4A57;
+
+  /* Accent — Ouro Envelhecido (Futuro + savings) */
+  --color-gold:       #C9A84C;
+  --color-gold-light: #FBF5E3;
+  --color-gold-text:  #7A5C1A;
+
+  /* Danger */
+  --color-danger:       #C0392B;
+  --color-danger-light: #FDECEA;
+
+  /* FAB */
+  --color-fab:          #87A96B;
+  --color-fab-hover:    #6B8E52;
+
+  /* Typography */
+  --font-sans:    'Nunito', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Lora', Georgia, 'Times New Roman', serif;
+
+  /* Radii */
+  --radius-card: 1.25rem;   /* 20px — rounded-2xl */
+  --radius-pill: 9999px;
+
+  /* Shadows — warm and soft, no cold blues */
+  --shadow-card: 0 2px 12px rgba(58, 50, 44, 0.06), 0 1px 3px rgba(58, 50, 44, 0.04);
+  --shadow-fab:  0 6px 24px rgba(135, 169, 107, 0.35);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   DARK COZY THEME (Noturno Aconchegante)
+   ───────────────────────────────────────────────────────────── */
+[data-theme="dark-cozy"] {
+  /* Backgrounds */
+  --color-bg:           #1E1B18;
+  --color-surface:      #2A2521;
+  --color-surface-alt:  #332D28;
+
+  /* Borders */
+  --color-border:       #3D3630;
+  --color-border-strong: #4E463F;
+
+  /* Text */
+  --color-text-primary:   #F3EFE6;
+  --color-text-secondary: #B0A696;
+  --color-text-muted:     #7A7063;
+
+  /* Accent — Sage Green Mudo */
+  --color-sage:       #6B8E62;
+  --color-sage-light: #253322;
+  --color-sage-text:  #95C189;
+
+  /* Accent — Terracota Escuro */
+  --color-terra:       #C87D55;
+  --color-terra-light: #382318;
+  --color-terra-text:  #E59F78;
+
+  /* Accent — Rosa Seco Escuro */
+  --color-rose:       #E08D98;
+  --color-rose-light: #382025;
+  --color-rose-text:  #F5B8C0;
+
+  /* Accent — Âmbar / Ouro Aconchegante */
+  --color-gold:       #E0A96D;
+  --color-gold-light: #382A1B;
+  --color-gold-text:  #F2C896;
+
+  /* Danger */
+  --color-danger:       #E55345;
+  --color-danger-light: #3A1E1C;
+
+  /* FAB */
+  --color-fab:          #6B8E62;
+  --color-fab-hover:    #4D6946;
+
+  /* Typography */
+  --font-sans:    'Nunito', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Lora', Georgia, 'Times New Roman', serif;
+
+  /* Radii */
+  --radius-card: 1.25rem;
+  --radius-pill: 9999px;
+
+  /* Shadows */
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.25), 0 1px 4px rgba(0, 0, 0, 0.15);
+  --shadow-fab:  0 6px 24px rgba(107, 142, 98, 0.4);
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   BASE STYLES
+   ───────────────────────────────────────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--color-bg);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-feature-settings: 'cv02', 'cv03', 'cv04';
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SEMANTIC UTILITY CLASSES
+   All components use ONLY these classes (never raw Tailwind colors)
+   so that swapping [data-theme] instantly repaints the whole app.
+   ───────────────────────────────────────────────────────────── */
+@layer utilities {
+
+  /* --- Backgrounds --- */
+  .bg-theme-base         { background-color: var(--color-bg); }
+  .bg-theme-surface      { background-color: var(--color-surface); }
+  .bg-theme-surface-alt  { background-color: var(--color-surface-alt); }
+
+  .bg-theme-sage         { background-color: var(--color-sage); }
+  .bg-theme-sage-light   { background-color: var(--color-sage-light); }
+  .bg-theme-terra        { background-color: var(--color-terra); }
+  .bg-theme-terra-light  { background-color: var(--color-terra-light); }
+  .bg-theme-rose         { background-color: var(--color-rose); }
+  .bg-theme-rose-light   { background-color: var(--color-rose-light); }
+  .bg-theme-gold         { background-color: var(--color-gold); }
+  .bg-theme-gold-light   { background-color: var(--color-gold-light); }
+  .bg-theme-danger       { background-color: var(--color-danger); }
+  .bg-theme-danger-light { background-color: var(--color-danger-light); }
+  .bg-theme-fab          { background-color: var(--color-fab); }
+
+  /* --- Text --- */
+  .text-theme-primary   { color: var(--color-text-primary); }
+  .text-theme-secondary { color: var(--color-text-secondary); }
+  .text-theme-muted     { color: var(--color-text-muted); }
+  .text-theme-sage      { color: var(--color-sage-text); }
+  .text-theme-terra     { color: var(--color-terra-text); }
+  .text-theme-rose      { color: var(--color-rose-text); }
+  .text-theme-gold      { color: var(--color-gold-text); }
+  .text-theme-danger    { color: var(--color-danger); }
+  .text-theme-fab       { color: var(--color-fab); }
+
+  /* --- Borders --- */
+  .border-theme          { border-color: var(--color-border); }
+  .border-theme-strong   { border-color: var(--color-border-strong); }
+  .border-theme-sage     { border-color: var(--color-sage); }
+  .border-theme-terra    { border-color: var(--color-terra); }
+  .border-theme-rose     { border-color: var(--color-rose); }
+  .border-theme-gold     { border-color: var(--color-gold); }
+  .border-theme-danger   { border-color: var(--color-danger); }
+
+  /* --- Shadows --- */
+  .shadow-theme-card { box-shadow: var(--shadow-card); }
+  .shadow-theme-fab  { box-shadow: var(--shadow-fab); }
+
+  /* --- Typography --- */
+  .font-sans    { font-family: var(--font-sans); }
+  .font-display { font-family: var(--font-display); }
+
+  /* --- Layout helpers --- */
+  .pt-safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .pb-safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* --- Progress bar fills (for bucket category bars) --- */
+  .fill-sage  { background-color: var(--color-sage); }
+  .fill-terra { background-color: var(--color-terra); }
+  .fill-rose  { background-color: var(--color-rose); }
+  .fill-gold  { background-color: var(--color-gold); }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   FOCUS STYLES
+   ───────────────────────────────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--color-sage);
+  outline-offset: 2px;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SCROLLBAR
+   ───────────────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-strong);
+  border-radius: 2px;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   KEYFRAME ANIMATIONS — Voice Input Modal
+   ───────────────────────────────────────────────────────────── */
+
+/** Bottom-sheet slide up */
+@keyframes modal-slide-up {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+
+/** Each bar in the sound wave visualization */
+@keyframes wave-bar {
+  0%, 100% { transform: scaleY(0.15); }
+  50%       { transform: scaleY(1); }
+}
+
+/** Success checkmark pop with slight overshoot */
+@keyframes check-pop {
+  0%   { transform: scale(0) rotate(-20deg); opacity: 0; }
+  65%  { transform: scale(1.2) rotate(4deg);  opacity: 1; }
+  100% { transform: scale(1)   rotate(0deg);  opacity: 1; }
+}
+
+/** Undo snackbar progress drain */
+@keyframes drain {
+  from { width: 100%; }
+  to   { width: 0%; }
+}
+
+/** Subtle text cursor blink */
+@keyframes cursor-blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0; }
+}
+
+@layer utilities {
+  .animate-modal-slide-up {
+    animation: modal-slide-up 0.35s cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  .animate-check-pop {
+    animation: check-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   SKELETON / SHIMMER — Cottagecore warm tones
+   ───────────────────────────────────────────────────────────── */
+
+@keyframes shimmer {
+  0%   { background-position: -600px 0; }
+  100% { background-position:  600px 0; }
+}
+
+@layer utilities {
+  /**
+   * Apply to any skeleton placeholder element.
+   * Uses warm cream tones instead of the typical cold gray.
+   */
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--color-surface-alt) 0px,
+      var(--color-border)      150px,
+      var(--color-surface-alt) 300px
+    );
+    background-size: 600px 100%;
+    animation: shimmer 1.6s ease-in-out infinite;
+    border-radius: 0.75rem;
+  }
+}
+
+
