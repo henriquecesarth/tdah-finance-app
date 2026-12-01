@@ -63,6 +63,26 @@ export interface PurchaseSimulationCents {
   daysRemaining: number
 }
 
+export type BreathingRoomStatus =
+  | 'no_fixed_expenses'
+  | 'partially_covered'
+  | 'fully_covered'
+
+export interface BreathingRoomInput {
+  monthlyIncomeCents?: MoneyCents
+  survivalCents?: MoneyCents
+  daysInMonth?: number
+}
+
+export interface BreathingRoomResult {
+  status: BreathingRoomStatus
+  hasFixedExpenses: boolean
+  isFullyCovered: boolean
+  coveredUntilDay: number
+  monthlyIncomeCents: MoneyCents
+  survivalCents: MoneyCents
+}
+
 function powerOfTen(exponent: number): bigint {
   return 10n ** BigInt(exponent)
 }
@@ -149,6 +169,25 @@ export function fromCents(value: MoneyCents): number {
 
 export function sumMoney(values: readonly MoneyCents[]): MoneyCents {
   return values.reduce((total, value) => total + nonNegative(value), ZERO_CENTS)
+}
+
+export function sumSignedMoney(values: readonly MoneyCents[]): MoneyCents {
+  return values.reduce((total, value) => total + value, ZERO_CENTS)
+}
+
+/**
+ * Computes progress in basis points (10_000n = 100%) without division by zero.
+ */
+export function calculateProgressBasisPoints(
+  currentCents: MoneyCents,
+  targetCents: MoneyCents,
+): bigint {
+  if (targetCents <= ZERO_CENTS) return ZERO_CENTS
+  const safeCurrent = nonNegative(currentCents)
+  return divideRounded(
+    safeCurrent * ONE_HUNDRED_PERCENT_IN_BASIS_POINTS,
+    targetCents,
+  )
 }
 
 /**
@@ -278,5 +317,47 @@ export function simulatePurchaseImpact(
     remainingFreeCents,
     overflowCents: remainingFreeCents < 0n ? -remainingFreeCents : ZERO_CENTS,
     daysRemaining: safeDays,
+  }
+}
+
+export function calculateBreathingRoomCents(
+  input: BreathingRoomInput,
+): BreathingRoomResult {
+  const safeIncome = nonNegative(input.monthlyIncomeCents)
+  const safeSurvival = nonNegative(input.survivalCents)
+  const safeDays = normalizeDays(input.daysInMonth)
+
+  if (safeSurvival <= ZERO_CENTS) {
+    return {
+      status: 'no_fixed_expenses',
+      hasFixedExpenses: false,
+      isFullyCovered: false,
+      coveredUntilDay: 0,
+      monthlyIncomeCents: safeIncome,
+      survivalCents: ZERO_CENTS,
+    }
+  }
+
+  if (safeIncome >= safeSurvival) {
+    return {
+      status: 'fully_covered',
+      hasFixedExpenses: true,
+      isFullyCovered: true,
+      coveredUntilDay: safeDays,
+      monthlyIncomeCents: safeIncome,
+      survivalCents: safeSurvival,
+    }
+  }
+
+  const rawCoveredDays = (safeIncome * BigInt(safeDays)) / safeSurvival
+  const coveredUntilDay = Math.max(0, Math.min(safeDays, Number(rawCoveredDays)))
+
+  return {
+    status: 'partially_covered',
+    hasFixedExpenses: true,
+    isFullyCovered: false,
+    coveredUntilDay,
+    monthlyIncomeCents: safeIncome,
+    survivalCents: safeSurvival,
   }
 }

@@ -125,7 +125,7 @@ export function TransactionHistory({
   }, [filtered])
 
   return (
-    <div className="px-5 mt-4 pb-40 space-y-4 font-sans animate-modal-slide-up">
+    <div className="px-5 mt-4 pb-6 space-y-4 font-sans animate-modal-slide-up">
       {/* Title */}
       <div className="flex items-center justify-between">
         <div>

@@ -60,20 +60,24 @@ export function QuarantineCard({ items, onViewAll }: QuarantineCardProps) {
             {/* Badge + chevron */}
             <div className="flex items-center gap-2">
               <span
-                className="min-w-[22px] h-[22px] px-1.5 text-white text-xs font-bold rounded-full flex items-center justify-center leading-none"
+                className="min-w-[22px] h-[22px] px-1.5 text-xs font-bold rounded-full border flex items-center justify-center leading-none"
                 aria-hidden="true"
-                style={{ background: 'var(--color-terra)' }}
+                style={{
+                  background: 'var(--color-surface)',
+                  color: 'var(--color-terra-text)',
+                  borderColor: 'var(--color-terra)',
+                }}
               >
                 {count}
               </span>
-              <ChevronRight size={16} style={{ color: 'var(--color-terra)' }} />
+              <ChevronRight size={16} style={{ color: 'var(--color-terra-text)' }} />
             </div>
           </div>
 
           {/* First item preview */}
           <div
-            className="flex items-center justify-between rounded-xl px-3 py-2.5"
-            style={{ background: 'rgba(255,255,255,0.6)', borderColor: 'var(--color-border)' }}
+            className="flex items-center justify-between rounded-xl border px-3 py-2.5"
+            style={{ background: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
           >
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-theme-primary truncate font-sans">

@@ -11,10 +11,11 @@
 
 import type { FixedExpense, UserProfile, CalculatedFinancialSummary } from '../types/finance'
 import {
+  calculateBreathingRoomCents,
   calculateFinancialCore,
   fromCents,
   toCents,
-} from '../domain/financialCore'
+} from '../domain/financialCore.ts'
 
 // ─────────────────────────────────────────────────────────────
 // Auxiliares de Data e Calendário
@@ -46,14 +47,17 @@ export function calculateBreathingDays(
   daysInMonth: number,
 ) {
   void currentDay
-  const safeDaysInMonth = Math.max(daysInMonth, 1)
-  const isSurvivalCovered = monthlyIncome >= totalSurvivalExpenses
-  if (!isSurvivalCovered) {
-    const coverageRatio = Math.max(monthlyIncome, 0) / (totalSurvivalExpenses || 1)
-    const coveredDays = Math.max(0, Math.min(safeDaysInMonth, Math.floor(safeDaysInMonth * coverageRatio)))
-    return { isFullyCovered: false, coveredUntilDay: coveredDays }
+  const result = calculateBreathingRoomCents({
+    monthlyIncomeCents: toCents(monthlyIncome),
+    survivalCents: toCents(totalSurvivalExpenses),
+    daysInMonth,
+  })
+  return {
+    status: result.status,
+    hasFixedExpenses: result.hasFixedExpenses,
+    isFullyCovered: result.isFullyCovered,
+    coveredUntilDay: result.coveredUntilDay,
   }
-  return { isFullyCovered: true, coveredUntilDay: safeDaysInMonth }
 }
 
 // ─────────────────────────────────────────────────────────────

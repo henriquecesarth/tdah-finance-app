@@ -24,18 +24,18 @@
 
   /* Text */
   --color-text-primary:   #3A322C;
-  --color-text-secondary: #7A6F65;
-  --color-text-muted:     #B0A89E;
+  --color-text-secondary: #685D54;
+  --color-text-muted:     #6E645B;
 
   /* Accent — Sage Green (Sobrevivência + primary CTA) */
-  --color-sage:       #87A96B;
+  --color-sage:       #5B7B44;
   --color-sage-light: #EAF2E3;
-  --color-sage-text:  #4A6B35;
+  --color-sage-text:  #3F5D2C;
 
   /* Accent — Terracota (Quarentena + warnings) */
   --color-terra:       #DDA15E;
   --color-terra-light: #FBF0E3;
-  --color-terra-text:  #8A5A2A;
+  --color-terra-text:  #825324;
 
   /* Accent — Rosa Seco (Livre + joy) */
   --color-rose:       #F4ACB7;
@@ -45,15 +45,20 @@
   /* Accent — Ouro Envelhecido (Futuro + savings) */
   --color-gold:       #C9A84C;
   --color-gold-light: #FBF5E3;
-  --color-gold-text:  #7A5C1A;
+  --color-gold-text:  #735616;
 
   /* Danger */
-  --color-danger:       #C0392B;
+  --color-danger:       #B83225;
   --color-danger-light: #FDECEA;
 
   /* FAB */
-  --color-fab:          #87A96B;
-  --color-fab-hover:    #6B8E52;
+  --color-fab:          #5B7B44;
+  --color-fab-hover:    #486335;
+
+  /* App bottom shell clearance (BottomNav + VoiceFAB + safe-area) */
+  --bottom-nav-height: 4.5rem;
+  --voice-fab-height:  5.5rem;
+  --app-bottom-clearance: calc(var(--bottom-nav-height) + var(--voice-fab-height) + env(safe-area-inset-bottom, 0px) + 1.5rem);
 
   /* Typography */
   --font-sans:    'Nunito', ui-sans-serif, system-ui, sans-serif;
@@ -65,7 +70,7 @@
 
   /* Shadows — warm and soft, no cold blues */
   --shadow-card: 0 2px 12px rgba(58, 50, 44, 0.06), 0 1px 3px rgba(58, 50, 44, 0.04);
-  --shadow-fab:  0 6px 24px rgba(135, 169, 107, 0.35);
+  --shadow-fab:  0 6px 24px rgba(91, 123, 68, 0.35);
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -83,18 +88,18 @@
 
   /* Text */
   --color-text-primary:   #F3EFE6;
-  --color-text-secondary: #B0A696;
-  --color-text-muted:     #7A7063;
+  --color-text-secondary: #C2B8A8;
+  --color-text-muted:     #A89E8E;
 
   /* Accent — Sage Green Mudo */
-  --color-sage:       #6B8E62;
+  --color-sage:       #587A50;
   --color-sage-light: #253322;
-  --color-sage-text:  #95C189;
+  --color-sage-text:  #A3CE97;
 
   /* Accent — Terracota Escuro */
   --color-terra:       #C87D55;
   --color-terra-light: #382318;
-  --color-terra-text:  #E59F78;
+  --color-terra-text:  #EEAF8C;
 
   /* Accent — Rosa Seco Escuro */
   --color-rose:       #E08D98;
@@ -107,12 +112,12 @@
   --color-gold-text:  #F2C896;
 
   /* Danger */
-  --color-danger:       #E55345;
+  --color-danger:       #F07167;
   --color-danger-light: #3A1E1C;
 
   /* FAB */
-  --color-fab:          #6B8E62;
-  --color-fab-hover:    #4D6946;
+  --color-fab:          #587A50;
+  --color-fab-hover:    #435F3C;
 
   /* Typography */
   --font-sans:    'Nunito', ui-sans-serif, system-ui, sans-serif;
@@ -141,6 +146,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  scroll-padding-bottom: var(--app-bottom-clearance);
 }
 
 body {
@@ -168,6 +174,7 @@ body {
 
   /* --- Backgrounds --- */
   .bg-theme-base         { background-color: var(--color-bg); }
+  .bg-theme-bg           { background-color: var(--color-bg); }
   .bg-theme-surface      { background-color: var(--color-surface); }
   .bg-theme-surface-alt  { background-color: var(--color-surface-alt); }
 
@@ -184,28 +191,37 @@ body {
   .bg-theme-fab          { background-color: var(--color-fab); }
 
   /* --- Text --- */
-  .text-theme-primary   { color: var(--color-text-primary); }
-  .text-theme-secondary { color: var(--color-text-secondary); }
-  .text-theme-muted     { color: var(--color-text-muted); }
-  .text-theme-sage      { color: var(--color-sage-text); }
-  .text-theme-terra     { color: var(--color-terra-text); }
-  .text-theme-rose      { color: var(--color-rose-text); }
-  .text-theme-gold      { color: var(--color-gold-text); }
-  .text-theme-danger    { color: var(--color-danger); }
-  .text-theme-fab       { color: var(--color-fab); }
+  .text-theme-primary    { color: var(--color-text-primary); }
+  .text-theme-secondary  { color: var(--color-text-secondary); }
+  .text-theme-muted      { color: var(--color-text-muted); }
+  .text-theme-sage       { color: var(--color-sage-text); }
+  .text-theme-sage-text  { color: var(--color-sage-text); }
+  .text-theme-terra      { color: var(--color-terra-text); }
+  .text-theme-terra-text { color: var(--color-terra-text); }
+  .text-theme-rose       { color: var(--color-rose-text); }
+  .text-theme-rose-text  { color: var(--color-rose-text); }
+  .text-theme-gold       { color: var(--color-gold-text); }
+  .text-theme-gold-text  { color: var(--color-gold-text); }
+  .text-theme-danger     { color: var(--color-danger); }
+  .text-theme-fab        { color: var(--color-fab); }
 
   /* --- Borders --- */
-  .border-theme          { border-color: var(--color-border); }
-  .border-theme-strong   { border-color: var(--color-border-strong); }
-  .border-theme-sage     { border-color: var(--color-sage); }
-  .border-theme-terra    { border-color: var(--color-terra); }
-  .border-theme-rose     { border-color: var(--color-rose); }
-  .border-theme-gold     { border-color: var(--color-gold); }
-  .border-theme-danger   { border-color: var(--color-danger); }
+  .border-theme               { border-color: var(--color-border); }
+  .border-theme-border        { border-color: var(--color-border); }
+  .border-theme-strong        { border-color: var(--color-border-strong); }
+  .border-theme-border-strong { border-color: var(--color-border-strong); }
+  .border-theme-sage          { border-color: var(--color-sage); }
+  .border-theme-terra         { border-color: var(--color-terra); }
+  .border-theme-rose          { border-color: var(--color-rose); }
+  .border-theme-gold          { border-color: var(--color-gold); }
+  .border-theme-danger        { border-color: var(--color-danger); }
 
-  /* --- Shadows --- */
+  /* --- Radii, Shadows & Accents --- */
+  .rounded-card     { border-radius: var(--radius-card); }
+  .shadow-card      { box-shadow: var(--shadow-card); }
   .shadow-theme-card { box-shadow: var(--shadow-card); }
   .shadow-theme-fab  { box-shadow: var(--shadow-fab); }
+  .accent-theme-sage { accent-color: var(--color-sage); }
 
   /* --- Typography --- */
   .font-sans    { font-family: var(--font-sans); }
@@ -217,6 +233,9 @@ body {
   }
   .pb-safe-bottom {
     padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .pb-app-shell {
+    padding-bottom: var(--app-bottom-clearance);
   }
 
   /* --- Progress bar fills (for bucket category bars) --- */

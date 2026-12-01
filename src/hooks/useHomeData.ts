@@ -13,7 +13,9 @@ import {
   fetchTransactions,
   fetchImpulseItems,
   fetchCustomBuckets,
+  fetchFutureContributions,
 } from '../services/financeService'
+import { calculateMonthlyFutureSavedCents } from '../domain/bucketProgress'
 import type {
   Bucket,
   DailyBudget,
@@ -95,13 +97,19 @@ export function useHomeData(): UseHomeDataResult {
 
     try {
       // Parallel fetch for optimal performance
-      const [{ summary, profile, fixedExpenses, monthlySpending, dailyBudget: fetchedDailyBudget }, recentTransactions, impulseItems, customBuckets] =
-        await Promise.all([
-          fetchCalculatedSummary(),
-          fetchTransactions(),
-          fetchImpulseItems(),
-          fetchCustomBuckets(),
-        ])
+      const [
+        { summary, profile, fixedExpenses, monthlySpending, dailyBudget: fetchedDailyBudget },
+        recentTransactions,
+        impulseItems,
+        customBuckets,
+        futureContributions,
+      ] = await Promise.all([
+        fetchCalculatedSummary(),
+        fetchTransactions(),
+        fetchImpulseItems(),
+        fetchCustomBuckets(),
+        fetchFutureContributions(),
+      ])
 
       // Determine onboarding status
       const needsOnboarding = !profile || !profile.onboardingCompleted
@@ -111,9 +119,11 @@ export function useHomeData(): UseHomeDataResult {
       const survivalLimit = summary.totalFixedExpenses
       const survivalSpent = monthlySpending.survival
 
-      // Futuro (Meta de Reserva)
+      // Futuro (Meta de Reserva — para acúmulo, `spent` armazena o valor guardado no mês)
       const futureLimit = summary.savingsGoalAmount
-      const futureSpent = monthlySpending.future
+      const futureSaved = fromCents(
+        calculateMonthlyFutureSavedCents(futureContributions, toCents(monthlySpending.future)),
+      )
 
       // Livre (Renda Livre Mensal)
       const freeLimit = summary.monthlyFreeBudget
@@ -136,7 +146,7 @@ export function useHomeData(): UseHomeDataResult {
           id: 'future',
           ...display('future'),
           limit: futureLimit,
-          spent: futureSpent,
+          spent: futureSaved,
         },
         {
           id: 'free',

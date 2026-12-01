@@ -260,7 +260,19 @@ function MainAppContent() {
   }
 
   function handleBucketClick(bucketId: string) {
-    if (bucketId === 'future') setIsFutureBucketOpen(true)
+    if (bucketId === 'future') {
+      const futureBucket = data?.buckets.find((bucket) => bucket.id === 'future')
+      if (futureBucket && futureBucket.limit <= 0) {
+        setActiveTab('settings')
+        return
+      }
+      setIsFutureBucketOpen(true)
+      return
+    }
+    const clickedBucket = data?.buckets.find((bucket) => bucket.id === bucketId)
+    if (clickedBucket && clickedBucket.limit <= 0) {
+      setActiveTab('settings')
+    }
   }
 
   function handleQuarantineView() {
@@ -318,14 +330,14 @@ function MainAppContent() {
       />
 
       {/* Scrollable content */}
-      <div className="relative z-10 pb-36 max-w-lg mx-auto">
+      <div className="relative z-10 max-w-lg mx-auto">
         <Header
           userName={currentUser.name}
           avatarInitial={currentUser.avatarInitial}
           onSettingsClick={handleSettingsClick}
         />
 
-        <main>
+        <main className="pb-app-shell">
           {isFutureBucketOpen ? (
             <FutureBucketScreen profile={data?.profile ?? null} onBack={() => setIsFutureBucketOpen(false)} onUpdated={refetch} />
           ) : isLoading ? (
@@ -338,7 +350,7 @@ function MainAppContent() {
           ) : activeTab === 'home' ? (
             /* Home Tab */
             <>
-              <BreathingRoomCard {...breathingDays} />
+              <BreathingRoomCard {...breathingDays} onSetupFixedExpenses={handleSettingsClick} />
               <ThermometerCard
                 budget={data?.dailyBudget ?? { total: 200, spent: 0, available: 200 }}
                 onOpenAdjustModal={() => setIsAdjustModalOpen(true)}

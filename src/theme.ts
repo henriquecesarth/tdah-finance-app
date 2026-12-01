@@ -68,6 +68,9 @@ export interface ThemePalette {
   colorFab: string
   colorFabGradient: string
 
+  /** Browser / PWA status bar color */
+  themeColor: string
+
   /** Font families */
   fontSans: string
   fontDisplay: string
@@ -89,16 +92,16 @@ export const COTTAGECORE_THEME: ThemePalette = {
   colorBorderStrong: '#CEC8BC',
 
   colorTextPrimary:   '#3A322C',
-  colorTextSecondary: '#7A6F65',
-  colorTextMuted:     '#B0A89E',
+  colorTextSecondary: '#685D54',
+  colorTextMuted:     '#6E645B',
 
-  colorAccentSage:      '#87A96B',
+  colorAccentSage:      '#5B7B44',
   colorAccentSageLight: '#EAF2E3',
-  colorAccentSageText:  '#4A6B35',
+  colorAccentSageText:  '#3F5D2C',
 
   colorAccentTerra:      '#DDA15E',
   colorAccentTerraLight: '#FBF0E3',
-  colorAccentTerraText:  '#8A5A2A',
+  colorAccentTerraText:  '#825324',
 
   colorAccentRose:      '#F4ACB7',
   colorAccentRoseLight: '#FDF0F3',
@@ -106,13 +109,14 @@ export const COTTAGECORE_THEME: ThemePalette = {
 
   colorAccentGold:      '#C9A84C',
   colorAccentGoldLight: '#FBF5E3',
-  colorAccentGoldText:  '#7A5C1A',
+  colorAccentGoldText:  '#735616',
 
-  colorDanger:      '#C0392B',
+  colorDanger:      '#B83225',
   colorDangerLight: '#FDECEA',
 
-  colorFab:          '#87A96B',
-  colorFabGradient:  'linear-gradient(135deg, #87A96B 0%, #6B8E52 100%)',
+  colorFab:          '#5B7B44',
+  colorFabGradient:  'linear-gradient(135deg, #5B7B44 0%, #486335 100%)',
+  themeColor:        '#FDFDF9',
 
   fontSans:    "'Nunito', ui-sans-serif, system-ui, sans-serif",
   fontDisplay: "'Lora', Georgia, 'Times New Roman', serif",
@@ -134,16 +138,16 @@ export const DARK_COZY_THEME: ThemePalette = {
   colorBorderStrong: '#4E463F',
 
   colorTextPrimary:   '#F3EFE6',
-  colorTextSecondary: '#B0A696',
-  colorTextMuted:     '#7A7063',
+  colorTextSecondary: '#C2B8A8',
+  colorTextMuted:     '#A89E8E',
 
-  colorAccentSage:      '#6B8E62',
+  colorAccentSage:      '#587A50',
   colorAccentSageLight: '#253322',
-  colorAccentSageText:  '#95C189',
+  colorAccentSageText:  '#A3CE97',
 
   colorAccentTerra:      '#C87D55',
   colorAccentTerraLight: '#382318',
-  colorAccentTerraText:  '#E59F78',
+  colorAccentTerraText:  '#EEAF8C',
 
   colorAccentRose:      '#E08D98',
   colorAccentRoseLight: '#382025',
@@ -153,11 +157,12 @@ export const DARK_COZY_THEME: ThemePalette = {
   colorAccentGoldLight: '#382A1B',
   colorAccentGoldText:  '#F2C896',
 
-  colorDanger:      '#E55345',
+  colorDanger:      '#F07167',
   colorDangerLight: '#3A1E1C',
 
-  colorFab:          '#6B8E62',
-  colorFabGradient:  'linear-gradient(135deg, #6B8E62 0%, #4D6946 100%)',
+  colorFab:          '#587A50',
+  colorFabGradient:  'linear-gradient(135deg, #587A50 0%, #435F3C 100%)',
+  themeColor:        '#1E1B18',
 
   fontSans:    "'Nunito', ui-sans-serif, system-ui, sans-serif",
   fontDisplay: "'Lora', Georgia, 'Times New Roman', serif",
@@ -173,3 +178,7 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
 }
 
 export const DEFAULT_THEME_ID: ThemeId = 'cottagecore'
+
+export function getThemeColorMeta(theme: ThemeId): string {
+  return THEMES[theme]?.themeColor ?? THEMES[DEFAULT_THEME_ID].themeColor
+}
