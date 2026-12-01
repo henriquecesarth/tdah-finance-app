@@ -176,7 +176,7 @@ export interface CalculatedFinancialSummary {
 }
 
 /**
- * Data extracted by the Groq AI (llama-3.1-8b-instant) from a voice transcript.
+ * Data extracted by the Groq AI (openai/gpt-oss-20b) from a voice transcript.
  * Shape matches the system prompt defined in GEMINI.md exactly.
  */
 export interface ParsedTransaction {

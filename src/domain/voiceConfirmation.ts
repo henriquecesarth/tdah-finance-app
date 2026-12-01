@@ -53,6 +53,8 @@ const CANONICAL_FIELD_ORDER: readonly ConfirmationField[] = ['amount', 'intent',
 
 const DEFAULT_CONFIRMATION_MESSAGE = 'Preciso que você confirme os dados antes de continuar.'
 const DEFAULT_SAVE_ERROR_MESSAGE = 'Não foi possível salvar este registro agora. Tente novamente.'
+export const RATE_LIMITED_VOICE_MESSAGE =
+  'Muitos registros seguidos. Espere um minuto ou complete os campos abaixo.'
 
 /**
  * Generates safe, user-facing confirmation prompts strictly from known field keys,
@@ -85,6 +87,13 @@ export function classifyVoiceFailure(error: unknown): {
   }
 
   const code = getFailureCode(error)
+  if (code === 'rate_limited') {
+    return {
+      reason: 'service_unavailable',
+      message: RATE_LIMITED_VOICE_MESSAGE,
+      fields: [],
+    }
+  }
   if (code === 'edge_function_not_configured') {
     return {
       reason: 'service_unavailable',

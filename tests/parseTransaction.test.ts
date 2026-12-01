@@ -4,9 +4,13 @@ import test from 'node:test'
 import { toCents } from '../src/domain/financialCore.ts'
 import {
   parseModelTransaction,
+  TRANSACTION_SYSTEM_PROMPT,
   TransactionInterpretationError,
 } from '../src/domain/transactionInterpretation.ts'
-import { buildVoiceCompletionPlan } from '../src/domain/voiceConfirmation.ts'
+import {
+  buildVoiceCompletionPlan,
+  RATE_LIMITED_VOICE_MESSAGE,
+} from '../src/domain/voiceConfirmation.ts'
 import {
   AIServiceError,
   parseTransactionViaEdgeFunction,
@@ -14,6 +18,10 @@ import {
 } from '../src/services/aiEdgeClient.ts'
 import {
   createParseTransactionHandler,
+  DEFAULT_GROQ_MODEL,
+  GROQ_MAX_TOKENS,
+  GROQ_MODEL,
+  GROQ_REASONING_EFFORT,
   GROQ_TIMEOUT_MS,
 } from '../supabase/functions/parse-transaction/handler.ts'
 
@@ -374,8 +382,10 @@ test('falha do provedor não expõe secret, header ou corpo em resposta ou log',
 
   assert.equal(response.status, 502)
   assert.equal((body.error as { code: string }).code, 'provider_unavailable')
-  assert.doesNotMatch(serialized, /gsk_|authorization|bearer/i)
-  assert.deepEqual(logEntries, [])
+  assert.doesNotMatch(serialized, /gsk_|authorization|bearer|mercado/i)
+  assert.deepEqual(logEntries, [
+    [JSON.stringify({ scope: 'parse-transaction', status: 401, errorCode: null })],
+  ])
 })
 
 test('converte valores em formato brasileiro para centavos com R$, ponto e espaço de milhar', async (t) => {
@@ -808,4 +818,208 @@ test('aplica timeout de 12s via AbortSignal na Groq e cai no fluxo controlado de
   assert.equal(plan.inferredAmount, 35)
   assert.equal(plan.inferredOperation, 'expense')
   assert.equal(plan.inferredCategory, 'free')
+})
+
+test('envia modelo openai/gpt-oss-20b, reasoning_effort low, max_tokens 1024 e json_object, aceitando override via GROQ_MODEL', async () => {
+  assert.equal(DEFAULT_GROQ_MODEL, 'openai/gpt-oss-20b')
+  assert.equal(GROQ_MODEL, 'openai/gpt-oss-20b')
+  assert.equal(GROQ_REASONING_EFFORT, 'low')
+  assert.equal(GROQ_MAX_TOKENS, 1024)
+
+  let capturedUrl: unknown
+  let capturedBody: Record<string, unknown> | undefined
+  const defaultHandler = createParseTransactionHandler({
+    getApiKey: () => 'test-only-key',
+    fetchGroq: (async (input, init) => {
+      capturedUrl = input
+      capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+      return groqPayload(JSON.stringify(expense()))
+    }) as typeof fetch,
+  })
+
+  const defaultResponse = await defaultHandler(new Request('http://local/parse-transaction', {
+    method: 'POST',
+    body: JSON.stringify({ text: '  Gastei 50 reais no mercado  ' }),
+  }))
+
+  assert.equal(defaultResponse.status, 200)
+  assert.equal(capturedUrl, 'https://api.groq.com/openai/v1/chat/completions')
+  assert.deepEqual(capturedBody, {
+    model: 'openai/gpt-oss-20b',
+    response_format: { type: 'json_object' },
+    reasoning_effort: 'low',
+    temperature: 0,
+    max_tokens: 1024,
+    messages: [
+      { role: 'system', content: TRANSACTION_SYSTEM_PROMPT },
+      { role: 'user', content: 'Gastei 50 reais no mercado' },
+    ],
+  })
+
+  const globalWithDeno = globalThis as { Deno?: unknown }
+  const hadDeno = 'Deno' in globalWithDeno
+  const previousDeno = globalWithDeno.Deno
+  let overrideBody: Record<string, unknown> | undefined
+
+  try {
+    globalWithDeno.Deno = {
+      env: {
+        get: (key: string) => (key === 'GROQ_MODEL' ? 'qwen/qwen3.8-27b' : undefined),
+      },
+    }
+    const overrideHandler = createParseTransactionHandler({
+      getApiKey: () => 'test-only-key',
+      fetchGroq: (async (_input, init) => {
+        overrideBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return groqPayload(JSON.stringify(expense()))
+      }) as typeof fetch,
+    })
+    const overrideResponse = await overrideHandler(new Request('http://local/parse-transaction', {
+      method: 'POST',
+      body: JSON.stringify({ text: 'Gastei 50 reais no mercado' }),
+    }))
+    assert.equal(overrideResponse.status, 200)
+    assert.equal(overrideBody?.model, 'qwen/qwen3.8-27b')
+  } finally {
+    if (hadDeno) {
+      globalWithDeno.Deno = previousDeno
+    } else {
+      delete globalWithDeno.Deno
+    }
+  }
+})
+
+test('resposta 400 model_decommissioned da Groq registra status + error.code no console sem vazar dados e devolve 502 provider_unavailable', async () => {
+  const errorLogs: unknown[][] = []
+  const originalError = console.error
+  console.error = (...args: unknown[]) => { errorLogs.push(args) }
+
+  const handler = createParseTransactionHandler({
+    getApiKey: () => 'gsk_super_secret_should_not_leak',
+    fetchGroq: (async () => new Response(
+      JSON.stringify({
+        error: {
+          message: 'The model `llama-3.1-8b-instant` has been decommissioned. Key gsk_should_not_leak',
+          type: 'invalid_request_error',
+          code: 'model_decommissioned',
+        },
+      }),
+      { status: 400 },
+    )) as typeof fetch,
+  })
+
+  let response: Response
+  try {
+    response = await handler(new Request('http://local/parse-transaction', {
+      method: 'POST',
+      body: JSON.stringify({ text: 'Gastei 75 reais na farmácia' }),
+    }))
+  } finally {
+    console.error = originalError
+  }
+
+  const body = await response.json() as Record<string, unknown>
+  const serialized = JSON.stringify({ body, errorLogs })
+
+  assert.equal(response.status, 502)
+  assert.deepEqual(body, {
+    error: {
+      code: 'provider_unavailable',
+      message: 'O serviço de interpretação não respondeu corretamente. Tente novamente.',
+      confirmation_required: false,
+      fields: [],
+    },
+  })
+  assert.deepEqual(errorLogs, [
+    [JSON.stringify({ scope: 'parse-transaction', status: 400, errorCode: 'model_decommissioned' })],
+  ])
+  assert.doesNotMatch(serialized, /farm[áa]cia|75|gsk_|decommissioned\./i)
+})
+
+test('resposta 429 da Groq registra log, devolve rate_limited e mantém fluxo de completar com mensagem própria', async () => {
+  const errorLogs: unknown[][] = []
+  const originalError = console.error
+  console.error = (...args: unknown[]) => { errorLogs.push(args) }
+
+  const handler = createParseTransactionHandler({
+    getApiKey: () => 'gsk_rate_limit_secret_key',
+    fetchGroq: (async () => new Response(
+      JSON.stringify({
+        error: {
+          message: 'Rate limit reached for model',
+          type: 'tokens',
+          code: 'rate_limit_exceeded',
+        },
+      }),
+      { status: 429 },
+    )) as typeof fetch,
+  })
+
+  let response: Response
+  try {
+    response = await handler(new Request('http://local/parse-transaction', {
+      method: 'POST',
+      body: JSON.stringify({ text: 'Gastei 35 reais na padaria' }),
+    }))
+  } finally {
+    console.error = originalError
+  }
+
+  const body = await response.json() as Record<string, unknown>
+  const serialized = JSON.stringify({ body, errorLogs })
+
+  assert.equal(response.status, 429)
+  assert.deepEqual(body, {
+    error: {
+      code: 'rate_limited',
+      message: RATE_LIMITED_VOICE_MESSAGE,
+      confirmation_required: false,
+      fields: [],
+    },
+  })
+  assert.deepEqual(errorLogs, [
+    [JSON.stringify({ scope: 'parse-transaction', status: 429, errorCode: 'rate_limit_exceeded' })],
+  ])
+  assert.doesNotMatch(serialized, /padaria|35|gsk_/i)
+
+  const invoker: EdgeFunctionInvoker = async () => ({
+    data: null,
+    error: {
+      context: {
+        json: async () => body,
+      },
+    },
+  })
+
+  let capturedError: unknown
+  try {
+    await parseTransactionViaEdgeFunction('Gastei 35 reais na padaria', invoker)
+  } catch (error) {
+    capturedError = error
+  }
+
+  assert.ok(capturedError instanceof AIServiceError)
+  assert.equal(capturedError.code, 'rate_limited')
+  assert.equal(
+    capturedError.message,
+    'Muitos registros seguidos. Espere um minuto ou complete os campos abaixo.',
+  )
+
+  const completePhrasePlan = buildVoiceCompletionPlan('Gastei 35 reais na padaria', capturedError)
+  assert.equal(completePhrasePlan.reason, 'service_unavailable')
+  assert.equal(completePhrasePlan.message, RATE_LIMITED_VOICE_MESSAGE)
+  assert.equal(completePhrasePlan.transcript, 'Gastei 35 reais na padaria')
+  assert.equal(completePhrasePlan.inferredAmount, 35)
+  assert.equal(completePhrasePlan.inferredOperation, 'expense')
+  assert.equal(completePhrasePlan.inferredCategory, 'free')
+  assert.deepEqual(completePhrasePlan.missingFields, [])
+
+  const partialPhrasePlan = buildVoiceCompletionPlan('Paguei o mercado', capturedError)
+  assert.equal(partialPhrasePlan.reason, 'service_unavailable')
+  assert.equal(partialPhrasePlan.message, RATE_LIMITED_VOICE_MESSAGE)
+  assert.equal(partialPhrasePlan.transcript, 'Paguei o mercado')
+  assert.equal(partialPhrasePlan.inferredAmount, null)
+  assert.equal(partialPhrasePlan.inferredOperation, 'expense')
+  assert.equal(partialPhrasePlan.inferredCategory, 'survival')
+  assert.deepEqual(partialPhrasePlan.missingFields, ['amount'])
 })

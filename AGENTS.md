@@ -7,7 +7,7 @@ Este documento define a stack, os comandos oficiais, a estrutura de pastas e as 
 - **Frontend:** React 19, TypeScript 5.7 (`strict: true`), Vite 6, Tailwind CSS 4 (`@tailwindcss/vite`), Lucide React, `canvas-confetti`.
 - **PWA / Offline:** `vite-plugin-pwa` (Workbox) + fila offline durável em IndexedDB (`tdah-finance-offline`) com lease entre abas via `BroadcastChannel`.
 - **Backend / Banco:** Supabase (Auth OTP/Google, PostgreSQL com RLS explícita por operação, RPC transacional `PL/pgSQL` e Edge Functions em Deno).
-- **IA:** API Groq (`llama-3.1-8b-instant`) acessada exclusivamente pelas Edge Functions `parse-transaction` e `monthly-reflection`.
+- **IA:** API Groq (`openai/gpt-oss-20b` em `parse-transaction`, configurável via secret `GROQ_MODEL`; `llama-3.1-8b-instant` em `monthly-reflection`) acessada exclusivamente pelas Edge Functions `parse-transaction` e `monthly-reflection`.
 - **Testes:** `node:test` e `node:assert/strict` rodando diretamente arquivos `.ts` no Node.js (testado em Node v24.18.0; requer suporte nativo a TypeScript).
 
 ## Comandos
@@ -32,6 +32,15 @@ npm run preview  # Pré-visualiza o build gerado em dist/
   npm test
   ```
 - **Testes PostgreSQL (`supabase/tests/financial_rls.test.sql` e `supabase/tests/financial_traceability.test.sql`):** exigem `psql` e instância descartável com as migrations aplicadas em ordem.
+
+## Deploy
+
+- **Frontend (Vercel):** publica apenas a aplicação Vite (`dist/`). A Vercel **não** publica Supabase Edge Functions.
+- **Edge Functions (Supabase):** após qualquer alteração em `supabase/functions/` (ou em módulos de domínio importados por elas), publique explicitamente a função via CLI:
+  ```bash
+  npx supabase functions deploy parse-transaction
+  ```
+- **Secrets no Supabase:** `GROQ_API_KEY` (obrigatório) e `GROQ_MODEL` (opcional; padrão `openai/gpt-oss-20b` em `parse-transaction`).
 
 ## Estrutura de pastas
 

@@ -5,7 +5,10 @@ import {
   type ConfirmationField,
   type InterpretationErrorCode,
 } from '../domain/transactionInterpretation.ts'
-import { formatConfirmationMessage } from '../domain/voiceConfirmation.ts'
+import {
+  formatConfirmationMessage,
+  RATE_LIMITED_VOICE_MESSAGE,
+} from '../domain/voiceConfirmation.ts'
 import type { ParsedTransaction } from '../types/finance.ts'
 
 export type AIServiceErrorCode =
@@ -13,6 +16,7 @@ export type AIServiceErrorCode =
   | 'edge_function_unavailable'
   | 'provider_not_configured'
   | 'provider_unavailable'
+  | 'rate_limited'
   | 'invalid_request'
   | 'invalid_edge_response'
 
@@ -97,6 +101,11 @@ function safeErrorFromPayload(payload: unknown): Error | null {
       return new AIServiceError(
         'A interpretação por IA está indisponível agora. Tente novamente.',
         'provider_unavailable',
+      )
+    case 'rate_limited':
+      return new AIServiceError(
+        RATE_LIMITED_VOICE_MESSAGE,
+        'rate_limited',
       )
     case 'invalid_request':
     case 'method_not_allowed':

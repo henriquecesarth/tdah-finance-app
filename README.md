@@ -47,6 +47,26 @@ Variáveis (veja `.env.example`):
 
 As migrations e as Edge Functions ficam em `supabase/`.
 
+## Deploy
+
+- **Frontend (Vercel):** publica apenas o bundle estático Vite (`dist/`). A Vercel **não** publica nem atualiza Supabase Edge Functions.
+- **Edge Functions (Supabase):** sempre que qualquer arquivo em `supabase/functions/` for alterado (inclusive `src/domain/transactionInterpretation.ts`, importado por `parse-transaction`), faça o deploy manual pela Supabase CLI:
+
+```bash
+npx supabase functions deploy parse-transaction
+```
+
+Se `supabase/functions/monthly-reflection/` for alterada, publique também com:
+
+```bash
+npx supabase functions deploy monthly-reflection
+```
+
+Secrets configurados no projeto Supabase (Dashboard ou `npx supabase secrets set`):
+
+- `GROQ_API_KEY` (obrigatório) — chave privada da Groq usada apenas no servidor.
+- `GROQ_MODEL` (opcional) — sobrescreve o modelo padrão `openai/gpt-oss-20b` usado por `parse-transaction`.
+
 ## Documentação
 
 - [Arquitetura](docs/architecture.md)

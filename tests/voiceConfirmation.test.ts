@@ -118,6 +118,43 @@ test('buildVoiceCompletionPlan preserva transcrição e pede apenas os campos qu
   assert.equal(networkFallback.inferredAmount, 35)
   assert.equal(networkFallback.inferredOperation, 'expense')
   assert.equal(networkFallback.inferredCategory, 'free')
+
+  const rateLimitedPlan = buildVoiceCompletionPlan(
+    'Paguei o mercado',
+    new AIServiceError('qualquer', 'rate_limited'),
+  )
+  assert.equal(rateLimitedPlan.reason, 'service_unavailable')
+  assert.equal(
+    rateLimitedPlan.message,
+    'Muitos registros seguidos. Espere um minuto ou complete os campos abaixo.',
+  )
+  assert.equal(rateLimitedPlan.inferredAmount, null)
+  assert.equal(rateLimitedPlan.inferredOperation, 'expense')
+  assert.equal(rateLimitedPlan.inferredCategory, 'survival')
+  assert.deepEqual(
+    resolveVisibleCompletionFields(rateLimitedPlan, rateLimitedPlan.inferredOperation),
+    { showAmount: true, showOperation: false, showCategory: false },
+  )
+  const completedFromRateLimit = buildParsedTransactionFromCompletion({
+    transcript: 'Paguei o mercado',
+    amountInput: '42,50',
+    plan: rateLimitedPlan,
+    selectedOperation: rateLimitedPlan.inferredOperation,
+    selectedCategory: 'survival',
+    idempotencyKey: 'key-rate-limit',
+  })
+  assert.deepEqual(completedFromRateLimit, {
+    ok: true,
+    transaction: {
+      intent: 'log_transaction',
+      type: 'expense',
+      amount: 42.5,
+      description: 'Paguei o mercado',
+      category: 'survival',
+      is_impulse: false,
+      idempotencyKey: 'key-rate-limit',
+    },
+  })
 })
 
 test('buildParsedTransactionFromCompletion valida via domínio em centavos sem float solto', () => {
