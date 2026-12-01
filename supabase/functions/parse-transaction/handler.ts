@@ -5,8 +5,18 @@ import {
 } from '../../../src/domain/transactionInterpretation.ts'
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions'
-const MODEL = 'llama-3.1-8b-instant'
+export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-20b'
+export const GROQ_MODEL =
+  (typeof Deno !== 'undefined' ? Deno.env.get('GROQ_MODEL') : undefined)?.trim()
+  || DEFAULT_GROQ_MODEL
+export const GROQ_REASONING_EFFORT = 'low'
+export const GROQ_MAX_TOKENS = 1024
 export const GROQ_TIMEOUT_MS = 12_000
+
+const SAFE_PROVIDER_CODE_PATTERN = /^[a-z0-9_.:-]{1,64}$/i
+const FORBIDDEN_SECRET_PATTERN = /gsk_|bearer|authorization/i
+const RATE_LIMITED_MESSAGE =
+  'Muitos registros seguidos. Espere um minuto ou complete os campos abaixo.'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -17,6 +27,7 @@ const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' }
 type HandlerDependencies = {
   fetchGroq?: typeof fetch
   getApiKey?: () => string | undefined
+  getModel?: () => string | undefined
   timeoutMs?: number
 }
 
@@ -55,11 +66,33 @@ function interpretationErrorResponse(error: TransactionInterpretationError): Res
   return errorResponse(status, error.code, error.message, error.confirmationFields)
 }
 
+async function readSafeGroqErrorCode(response: Response): Promise<string | null> {
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch {
+    return null
+  }
+  if (typeof payload !== 'object' || payload === null) return null
+  const errorObj = (payload as { error?: unknown }).error
+  if (typeof errorObj !== 'object' || errorObj === null) return null
+  const rawCode = (errorObj as { code?: unknown }).code
+  if (typeof rawCode !== 'string') return null
+  const trimmed = rawCode.trim()
+  if (!SAFE_PROVIDER_CODE_PATTERN.test(trimmed) || FORBIDDEN_SECRET_PATTERN.test(trimmed)) {
+    return null
+  }
+  return trimmed
+}
+
 export function createParseTransactionHandler(
   dependencies: HandlerDependencies = {},
 ): (request: Request) => Promise<Response> {
   const fetchGroq = dependencies.fetchGroq ?? fetch
   const getApiKey = dependencies.getApiKey ?? (() => Deno.env.get('GROQ_API_KEY'))
+  const getModel = dependencies.getModel ?? (
+    () => (typeof Deno !== 'undefined' ? Deno.env.get('GROQ_MODEL') : undefined)?.trim() || GROQ_MODEL
+  )
   const timeoutMs = dependencies.timeoutMs ?? GROQ_TIMEOUT_MS
 
   return async (request: Request): Promise<Response> => {
@@ -92,6 +125,8 @@ export function createParseTransactionHandler(
       return errorResponse(500, 'provider_not_configured', 'O serviço de interpretação não está configurado.')
     }
 
+    const model = getModel()?.trim() || DEFAULT_GROQ_MODEL
+
     let groqResponse: Response
     try {
       groqResponse = await fetchGroq(GROQ_API_URL, {
@@ -102,10 +137,11 @@ export function createParseTransactionHandler(
         },
         signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify({
-          model: MODEL,
+          model,
           response_format: { type: 'json_object' },
+          reasoning_effort: GROQ_REASONING_EFFORT,
           temperature: 0,
-          max_tokens: 220,
+          max_tokens: GROQ_MAX_TOKENS,
           messages: [
             { role: 'system', content: TRANSACTION_SYSTEM_PROMPT },
             { role: 'user', content: text.trim() },
@@ -121,6 +157,21 @@ export function createParseTransactionHandler(
     }
 
     if (!groqResponse.ok) {
+      const errorCode = await readSafeGroqErrorCode(groqResponse)
+      console.error(JSON.stringify({
+        scope: 'parse-transaction',
+        status: groqResponse.status,
+        errorCode,
+      }))
+
+      if (groqResponse.status === 429) {
+        return errorResponse(
+          429,
+          'rate_limited',
+          RATE_LIMITED_MESSAGE,
+        )
+      }
+
       return errorResponse(
         502,
         'provider_unavailable',
