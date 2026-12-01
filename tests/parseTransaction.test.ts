@@ -6,7 +6,16 @@ import {
   parseModelTransaction,
   TransactionInterpretationError,
 } from '../src/domain/transactionInterpretation.ts'
-import { createParseTransactionHandler } from '../supabase/functions/parse-transaction/handler.ts'
+import { buildVoiceCompletionPlan } from '../src/domain/voiceConfirmation.ts'
+import {
+  AIServiceError,
+  parseTransactionViaEdgeFunction,
+  type EdgeFunctionInvoker,
+} from '../src/services/aiEdgeClient.ts'
+import {
+  createParseTransactionHandler,
+  GROQ_TIMEOUT_MS,
+} from '../supabase/functions/parse-transaction/handler.ts'
 
 type ModelTransaction = {
   intent: 'log_transaction' | 'impulse_quarantine' | 'ask_purchase_decision'
@@ -710,4 +719,93 @@ test('divergência entre frase e resposta do modelo pede confirmação sem sobre
   assert.equal(bareAmount.response.status, 422)
   assert.equal((bareAmount.body.error as { code: string }).code, 'confirmation_required')
   assert.deepEqual((bareAmount.body.error as { fields: string[] }).fields, ['intent'])
+})
+
+test('aplica timeout de 12s via AbortSignal na Groq e cai no fluxo controlado de completar', async () => {
+  assert.equal(GROQ_TIMEOUT_MS, 12_000)
+
+  let receivedDefaultSignal: AbortSignal | null | undefined
+  const normalHandler = createParseTransactionHandler({
+    getApiKey: () => 'test-only-key',
+    fetchGroq: (async (_input, init) => {
+      receivedDefaultSignal = init?.signal
+      return groqPayload(JSON.stringify(expense()))
+    }) as typeof fetch,
+  })
+  const okResponse = await normalHandler(new Request('http://local/parse-transaction', {
+    method: 'POST',
+    body: JSON.stringify({ text: 'Gastei 50 reais no mercado' }),
+  }))
+  assert.equal(okResponse.status, 200)
+  assert.ok(receivedDefaultSignal instanceof AbortSignal)
+
+  const slowHandler = createParseTransactionHandler({
+    getApiKey: () => 'test-only-key',
+    timeoutMs: 30,
+    fetchGroq: ((_input, init) =>
+      new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          resolve(groqPayload(JSON.stringify(expense())))
+        }, 250)
+
+        const signal = init?.signal
+        if (signal) {
+          signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer)
+              reject(signal.reason ?? new Error('aborted'))
+            },
+            { once: true },
+          )
+        }
+      })) as typeof fetch,
+  })
+
+  const startedAt = Date.now()
+  const timedOutResponse = await slowHandler(new Request('http://local/parse-transaction', {
+    method: 'POST',
+    body: JSON.stringify({ text: 'Gastei 35 reais na padaria' }),
+  }))
+  const elapsedMs = Date.now() - startedAt
+  const timeoutBody = await timedOutResponse.json() as {
+    error: { code: string; message: string; confirmation_required: boolean; fields: string[] }
+  }
+
+  assert.ok(elapsedMs < 200, `Esperava abort antes de 200ms, levou ${elapsedMs}ms`)
+  assert.equal(timedOutResponse.status, 502)
+  assert.deepEqual(timeoutBody, {
+    error: {
+      code: 'provider_unavailable',
+      message: 'Não consegui acessar a interpretação agora. Tente novamente.',
+      confirmation_required: false,
+      fields: [],
+    },
+  })
+
+  const invoker: EdgeFunctionInvoker = async () => ({
+    data: null,
+    error: {
+      context: {
+        json: async () => timeoutBody,
+      },
+    },
+  })
+
+  let capturedError: unknown
+  try {
+    await parseTransactionViaEdgeFunction('Gastei 35 reais na padaria', invoker)
+  } catch (error) {
+    capturedError = error
+  }
+
+  assert.ok(capturedError instanceof AIServiceError)
+  assert.equal(capturedError.code, 'provider_unavailable')
+
+  const plan = buildVoiceCompletionPlan('Gastei 35 reais na padaria', capturedError)
+  assert.equal(plan.reason, 'service_unavailable')
+  assert.equal(plan.transcript, 'Gastei 35 reais na padaria')
+  assert.equal(plan.inferredAmount, 35)
+  assert.equal(plan.inferredOperation, 'expense')
+  assert.equal(plan.inferredCategory, 'free')
 })
