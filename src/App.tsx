@@ -42,6 +42,7 @@ import { calculateBreathingDays, getDaysInCurrentMonth } from './services/financ
 import { startBudgetReminders } from './services/notificationService'
 import { playSuccessChime, triggerHaptic } from './utils/feedback'
 import { addTransaction, PLACEHOLDER_USER_ID } from './services/financeService'
+import { consumeVoiceShortcutUrl } from './domain/voiceCapture'
 import { getTransactionSaveErrorMessage } from './domain/voiceConfirmation'
 import type { ParsedTransaction } from './types/finance'
 
@@ -78,6 +79,7 @@ function MainAppContent() {
 
   // ── Modal states ──────────────────────────────────
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false)
+  const [voiceAutoStartOnOpen, setVoiceAutoStartOnOpen] = useState(true)
   const voiceModalRef = useRef<VoiceInputModalHandle>(null)
   const [isImpulseModalOpen, setIsImpulseModalOpen] = useState(false)
   const [showOnboardingOverride, setShowOnboardingOverride] = useState(false)
@@ -185,6 +187,21 @@ function MainAppContent() {
   }
 
   const isWizardOpen = Boolean(!isLoading && (data?.needsOnboarding || showOnboardingOverride))
+
+  // Handle PWA shortcut /?action=voice by opening modal in idle (safe for iOS user-gesture rule)
+  useEffect(() => {
+    if (isLoading || isWizardOpen) return
+    const shortcut = consumeVoiceShortcutUrl(
+      window.location.search,
+      window.location.pathname,
+      window.location.hash,
+    )
+    if (!shortcut.shouldOpenVoice) return
+    window.history.replaceState(null, '', shortcut.cleanUrl)
+    setVoiceAutoStartOnOpen(false)
+    setIsVoiceModalOpen(true)
+  }, [isLoading, isWizardOpen])
+
   const pendingQuarantineCount = data?.impulseItems.filter((i) => i.status === 'pending').length ?? 0
   const breathingDays = calculateBreathingDays(
     data?.summary.monthlyIncome ?? 0,
@@ -194,6 +211,7 @@ function MainAppContent() {
   )
 
   function handleVoicePress() {
+    setVoiceAutoStartOnOpen(true)
     setIsVoiceModalOpen(true)
     voiceModalRef.current?.startFromUserGesture()
   }
@@ -208,6 +226,7 @@ function MainAppContent() {
 
   function handleModalClose() {
     setIsVoiceModalOpen(false)
+    setVoiceAutoStartOnOpen(true)
   }
 
   async function handleTransactionSaved(transaction: ParsedTransaction) {
@@ -458,6 +477,7 @@ function MainAppContent() {
       <VoiceInputModal
         ref={voiceModalRef}
         isOpen={isVoiceModalOpen}
+        autoStartOnOpen={voiceAutoStartOnOpen}
         onClose={handleModalClose}
         onTransactionSaved={handleTransactionSaved}
         onPurchaseDecision={setPurchaseDecision}

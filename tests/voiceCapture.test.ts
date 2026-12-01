@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  consumeVoiceShortcutUrl,
   INITIAL_SILENCE_TIMEOUT_MS,
   mergeVoiceTranscripts,
   POST_SPEECH_SILENCE_DEBOUNCE_MS,
@@ -176,7 +177,28 @@ test('start-failed e erro desconhecido retornam show_error amigável sem vazar c
 
 test('shouldAutoStartVoice só autoriza quando online e com suporte à Web Speech API', () => {
   assert.equal(shouldAutoStartVoice({ isOnline: true, isSupported: true }), true)
+  assert.equal(shouldAutoStartVoice({ isOnline: true, isSupported: true, allowAutoStart: true }), true)
+  assert.equal(shouldAutoStartVoice({ isOnline: true, isSupported: true, allowAutoStart: false }), false)
   assert.equal(shouldAutoStartVoice({ isOnline: false, isSupported: true }), false)
   assert.equal(shouldAutoStartVoice({ isOnline: true, isSupported: false }), false)
   assert.equal(shouldAutoStartVoice({ isOnline: false, isSupported: false }), false)
+})
+
+test('consumeVoiceShortcutUrl identifica ?action=voice e preserva outros parâmetros', () => {
+  assert.deepEqual(consumeVoiceShortcutUrl('?action=voice', '/', ''), {
+    shouldOpenVoice: true,
+    cleanUrl: '/',
+  })
+  assert.deepEqual(consumeVoiceShortcutUrl('?action=voice&utm_source=pwa', '/', '#home'), {
+    shouldOpenVoice: true,
+    cleanUrl: '/?utm_source=pwa#home',
+  })
+  assert.deepEqual(consumeVoiceShortcutUrl('?action=other', '/', ''), {
+    shouldOpenVoice: false,
+    cleanUrl: '/?action=other',
+  })
+  assert.deepEqual(consumeVoiceShortcutUrl('', '/', ''), {
+    shouldOpenVoice: false,
+    cleanUrl: '/',
+  })
 })

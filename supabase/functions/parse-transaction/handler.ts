@@ -6,6 +6,7 @@ import {
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions'
 const MODEL = 'llama-3.1-8b-instant'
+export const GROQ_TIMEOUT_MS = 12_000
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -16,6 +17,7 @@ const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' }
 type HandlerDependencies = {
   fetchGroq?: typeof fetch
   getApiKey?: () => string | undefined
+  timeoutMs?: number
 }
 
 type ErrorBody = {
@@ -58,6 +60,7 @@ export function createParseTransactionHandler(
 ): (request: Request) => Promise<Response> {
   const fetchGroq = dependencies.fetchGroq ?? fetch
   const getApiKey = dependencies.getApiKey ?? (() => Deno.env.get('GROQ_API_KEY'))
+  const timeoutMs = dependencies.timeoutMs ?? GROQ_TIMEOUT_MS
 
   return async (request: Request): Promise<Response> => {
     if (request.method === 'OPTIONS') {
@@ -97,6 +100,7 @@ export function createParseTransactionHandler(
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${apiKey}`,
         },
+        signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify({
           model: MODEL,
           response_format: { type: 'json_object' },

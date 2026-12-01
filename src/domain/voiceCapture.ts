@@ -23,6 +23,12 @@ export type VoiceCaptureOutcome =
 export interface AutoStartVoiceInput {
   isOnline: boolean
   isSupported: boolean
+  allowAutoStart?: boolean
+}
+
+export interface VoiceShortcutResult {
+  shouldOpenVoice: boolean
+  cleanUrl: string
 }
 
 const NO_SPEECH_MESSAGE = 'Nenhum som detectado. Que tal tentar de novo?'
@@ -46,8 +52,34 @@ const MANUAL_FALLBACK_MESSAGES: Record<string, string> = {
 export function shouldAutoStartVoice({
   isOnline,
   isSupported,
+  allowAutoStart = true,
 }: AutoStartVoiceInput): boolean {
-  return isOnline && isSupported
+  return isOnline && isSupported && allowAutoStart
+}
+
+/**
+ * Inspects URL query parameters for the PWA shortcut `/?action=voice` and returns
+ * a cleaned URL without `action=voice` while preserving other parameters/hash.
+ */
+export function consumeVoiceShortcutUrl(
+  search: string,
+  pathname = '/',
+  hash = '',
+): VoiceShortcutResult {
+  const params = new URLSearchParams(search)
+  if (params.get('action') !== 'voice') {
+    return {
+      shouldOpenVoice: false,
+      cleanUrl: `${pathname}${search}${hash}`,
+    }
+  }
+
+  params.delete('action')
+  const nextQuery = params.toString()
+  return {
+    shouldOpenVoice: true,
+    cleanUrl: `${pathname}${nextQuery ? `?${nextQuery}` : ''}${hash}`,
+  }
 }
 
 /**

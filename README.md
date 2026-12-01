@@ -2,7 +2,7 @@
 
 PWA de finanças pessoais pensado para pessoas com TDAH. Em vez de planilhas e categorias demais, o app mostra quanto dá para gastar hoje, separa o dinheiro em três potes e deixa registrar gastos falando, em linguagem natural.
 
-> **Status:** em desenvolvimento. O núcleo financeiro, a fila offline e a sincronização funcionam. O registro por voz ainda está sendo ajustado.
+> **Status:** em desenvolvimento ativo. O núcleo financeiro (em centavos `bigint`), a fila offline com idempotência e o fluxo completo de registro por voz (captura contínua com pausas, valores por extenso/mistos, desambiguação determinística, edição sem regravar e atalho PWA) estão implementados e testados.
 
 ## Por que existe
 
@@ -32,7 +32,7 @@ React 19, TypeScript, Vite, Tailwind CSS 4, vite-plugin-pwa (Workbox), Supabase 
 
 ## Como executar
 
-Pré-requisito: Node.js com npm.
+Pré-requisito: Node.js 24 LTS (veja `.nvmrc`) com npm.
 
 ```bash
 npm ci
@@ -55,6 +55,6 @@ As migrations e as Edge Functions ficam em `supabase/`.
 
 ## Próximos passos
 
-- Melhorar a precisão do registro por voz.
+- Concluir a validação em campo do registro por voz e do atalho PWA em Android Chrome e iOS Safari.
 - Levar atualizações e exclusões para a fila offline.
-- Publicar uma versão de demonstração.
+- Expandir a cobertura de testes de UI dos fluxos de confirmação e sincronização.
