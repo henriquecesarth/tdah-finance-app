@@ -12,6 +12,31 @@ function now(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now()
 }
 
+export function emitStructuredOperationLog(entry: StructuredOperationLog): void {
+  console.info(JSON.stringify({
+    requestId: entry.requestId,
+    operation: entry.operation,
+    result: entry.result,
+    durationMs: Math.max(0, Math.round(entry.durationMs)),
+    errorCode: entry.errorCode,
+  } satisfies StructuredOperationLog))
+}
+
+export function isVoiceDebugEnabled(options?: {
+  isDev?: boolean
+  search?: string
+}): boolean {
+  const isDev =
+    options?.isDev
+    ?? Boolean((import.meta as { env?: { DEV?: boolean } }).env?.DEV)
+  if (isDev) return true
+
+  const search =
+    options?.search
+    ?? (typeof window !== 'undefined' ? window.location.search : '')
+  return new URLSearchParams(search).get('debugVoice') === '1'
+}
+
 export async function withStructuredOperationLog<T>(
   requestId: string,
   operation: string,
@@ -22,13 +47,13 @@ export async function withStructuredOperationLog<T>(
   try {
     const value = await action()
     const outcome = classify(value)
-    console.info(JSON.stringify({
+    emitStructuredOperationLog({
       requestId,
       operation,
       result: outcome.result,
-      durationMs: Math.max(0, Math.round(now() - startedAt)),
+      durationMs: now() - startedAt,
       errorCode: outcome.errorCode,
-    } satisfies StructuredOperationLog))
+    })
     return value
   } catch (error) {
     const errorCode = typeof error === 'object'
@@ -37,13 +62,13 @@ export async function withStructuredOperationLog<T>(
       && typeof error.code === 'string'
       ? error.code
       : 'unhandled_error'
-    console.info(JSON.stringify({
+    emitStructuredOperationLog({
       requestId,
       operation,
       result: 'error',
-      durationMs: Math.max(0, Math.round(now() - startedAt)),
+      durationMs: now() - startedAt,
       errorCode,
-    } satisfies StructuredOperationLog))
+    })
     throw error
   }
 }

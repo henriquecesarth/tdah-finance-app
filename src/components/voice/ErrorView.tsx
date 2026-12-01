@@ -24,6 +24,7 @@ export function ErrorView({ message, onRetryVoice, onSwitchToManual }: ErrorView
         </p>
       </div>
       <button
+        type="button"
         id="btn-retry-voice"
         onClick={onRetryVoice}
         className="w-full py-4 rounded-2xl font-bold text-base text-white font-sans active:scale-95 transition-transform flex items-center justify-center gap-2"

@@ -23,6 +23,7 @@ function UndoSnackbar({ message, onUndo }: { message: string; onUndo: () => void
           {message}
         </p>
         <button
+          type="button"
           onClick={onUndo}
           className="flex items-center gap-1.5 text-sm font-bold px-3 py-1.5 rounded-xl active:scale-95 transition-all"
           style={{

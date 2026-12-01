@@ -96,6 +96,7 @@ export function ListeningView({
           </p>
         </div>
         <button
+          type="button"
           id="btn-start-voice"
           onClick={onStartListening}
           className="w-full py-4 rounded-2xl text-white font-bold text-base font-sans active:scale-95 transition-transform"
@@ -140,6 +141,7 @@ export function ListeningView({
       </div>
 
       <button
+        type="button"
         id="btn-stop-voice"
         onClick={onStopListening}
         className="w-full py-4 rounded-2xl font-bold text-base font-sans active:scale-95 transition-transform flex items-center justify-center gap-2"
