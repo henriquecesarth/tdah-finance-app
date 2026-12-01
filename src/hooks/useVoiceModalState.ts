@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useOnlineStatus } from './useOnlineStatus'
 import { useVoiceRecorder } from './useVoiceRecorder'
-import { shouldAutoStartVoice, type VoiceCaptureOutcome } from '../domain/voiceCapture'
+import {
+  resolveVoiceCaptureEnd,
+  shouldAutoStartVoice,
+  type VoiceCaptureOutcome,
+} from '../domain/voiceCapture'
 import {
   buildParsedTransactionFromCompletion,
   buildVoiceCompletionPlan,
@@ -43,6 +47,12 @@ export function useVoiceModalState({
   onPurchaseDecision,
 }: UseVoiceModalStateOptions) {
   const [phase, setPhase] = useState<ModalPhase>({ tag: 'idle' })
+  const phaseRef = useRef<ModalPhase>({ tag: 'idle' })
+
+  const updatePhase = useCallback((nextPhase: ModalPhase) => {
+    phaseRef.current = nextPhase
+    setPhase(nextPhase)
+  }, [])
 
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingTransactionRef = useRef<ParsedTransaction | null>(null)
@@ -68,10 +78,10 @@ export function useVoiceModalState({
   const processTranscript = useCallback(async (text: string) => {
     const trimmed = text.trim()
     if (!trimmed) {
-      setPhase({ tag: 'error', message: 'Não consegui ouvir. Tente falar novamente.' })
+      updatePhase({ tag: 'error', message: 'Não consegui ouvir. Tente falar novamente.' })
       return
     }
-    setPhase({ tag: 'processing', transcript: trimmed })
+    updatePhase({ tag: 'processing', transcript: trimmed })
     try {
       const parsed = {
         ...await parseTransactionWithAI(trimmed),
@@ -82,7 +92,7 @@ export function useVoiceModalState({
         onClose()
         return
       }
-      setPhase({ tag: 'confirming', transcript: trimmed, parsed })
+      updatePhase({ tag: 'confirming', transcript: trimmed, parsed })
     } catch (err) {
       const plan = buildVoiceCompletionPlan(trimmed, err)
       setEditTranscript(plan.transcript)
@@ -98,9 +108,9 @@ export function useVoiceModalState({
           : null,
       )
       setEditValidationError(null)
-      setPhase({ tag: 'completing', plan, idempotencyKey: createIdempotencyKey() })
+      updatePhase({ tag: 'completing', plan, idempotencyKey: createIdempotencyKey() })
     }
-  }, [onClose, onPurchaseDecision])
+  }, [onClose, onPurchaseDecision, updatePhase])
 
   const handleCaptureEnd = useCallback((outcome: VoiceCaptureOutcome) => {
     if (outcome.action === 'process_transcript') {
@@ -108,11 +118,11 @@ export function useVoiceModalState({
       return
     }
     if (outcome.action === 'offer_manual_input') {
-      setPhase({ tag: 'manual_input', message: outcome.message })
+      updatePhase({ tag: 'manual_input', message: outcome.message })
       return
     }
-    setPhase({ tag: 'error', message: outcome.message })
-  }, [processTranscript])
+    updatePhase({ tag: 'error', message: outcome.message })
+  }, [processTranscript, updatePhase])
 
   const {
     isSupported,
@@ -127,9 +137,9 @@ export function useVoiceModalState({
 
   const handleStartListening = useCallback(() => {
     resetTranscript()
-    setPhase({ tag: 'listening' })
+    updatePhase({ tag: 'listening' })
     startListening()
-  }, [resetTranscript, startListening])
+  }, [resetTranscript, startListening, updatePhase])
 
   const startFromUserGesture = useCallback(() => {
     gestureHandledOpenRef.current = true
@@ -139,11 +149,11 @@ export function useVoiceModalState({
     }
     resetTranscript()
     if (!isSupported) {
-      setPhase({ tag: 'manual_input', message: UNSUPPORTED_VOICE_MESSAGE })
+      updatePhase({ tag: 'manual_input', message: UNSUPPORTED_VOICE_MESSAGE })
       return
     }
-    setPhase({ tag: 'idle' })
-  }, [handleStartListening, isOnline, isSupported, resetTranscript])
+    updatePhase({ tag: 'idle' })
+  }, [handleStartListening, isOnline, isSupported, resetTranscript, updatePhase])
 
   // ── Reset state when modal opens/closes ──────────────────────
   useEffect(() => {
@@ -154,10 +164,10 @@ export function useVoiceModalState({
           handleStartListening()
         } else if (!isSupported) {
           resetTranscript()
-          setPhase({ tag: 'manual_input', message: UNSUPPORTED_VOICE_MESSAGE })
+          updatePhase({ tag: 'manual_input', message: UNSUPPORTED_VOICE_MESSAGE })
         } else {
           resetTranscript()
-          setPhase({ tag: 'idle' })
+          updatePhase({ tag: 'idle' })
         }
       }
       return
@@ -169,15 +179,23 @@ export function useVoiceModalState({
       resetTranscript()
       if (undoTimerRef.current) clearTimeout(undoTimerRef.current)
     }
-  }, [isOpen, autoStartOnOpen, isOnline, isSupported, handleStartListening, resetTranscript])
+  }, [
+    isOpen,
+    autoStartOnOpen,
+    isOnline,
+    isSupported,
+    handleStartListening,
+    resetTranscript,
+    updatePhase,
+  ])
 
   // ── Stop microphone immediately if device goes offline ────────
   useEffect(() => {
     if (!isOnline && isListening) {
       resetTranscript()
-      setPhase({ tag: 'idle' })
+      updatePhase({ tag: 'idle' })
     }
-  }, [isOnline, isListening, resetTranscript])
+  }, [isOnline, isListening, resetTranscript, updatePhase])
 
   const forceCloseModal = useCallback(() => {
     if (undoTimerRef.current) clearTimeout(undoTimerRef.current)
@@ -207,12 +225,23 @@ export function useVoiceModalState({
   }, [isOpen, phase.tag, handleClose])
 
   const handleStopListening = useCallback(() => {
-    stopListening()
-  }, [stopListening])
+    if (phaseRef.current.tag !== 'listening') return
+    const outcome = stopListening()
+    if (phaseRef.current.tag === 'listening') {
+      handleCaptureEnd(
+        outcome
+        ?? resolveVoiceCaptureEnd({
+          finalTranscript: transcript,
+          interimTranscript,
+          reason: 'manual_stop',
+        }),
+      )
+    }
+  }, [handleCaptureEnd, interimTranscript, stopListening, transcript])
 
   function handleConfirm(parsed: ParsedTransaction) {
     pendingTransactionRef.current = parsed
-    setPhase({ tag: 'success', parsed })
+    updatePhase({ tag: 'success', parsed })
 
     triggerHaptic([80, 30, 80])
     playSuccessChime()
@@ -283,7 +312,7 @@ export function useVoiceModalState({
   }
 
   function openManualInput(message: string) {
-    setPhase({ tag: 'manual_input', message })
+    updatePhase({ tag: 'manual_input', message })
   }
 
   function submitManualText() {

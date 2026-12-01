@@ -208,6 +208,7 @@ export function VoiceInputModal({
           </p>
           {showCloseButton && (
             <button
+              type="button"
               id="btn-modal-close"
               onClick={state.handleClose}
               aria-label="Fechar modal"

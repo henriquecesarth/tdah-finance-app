@@ -83,6 +83,7 @@ export function ConfirmView({ parsed, onReRecord, onConfirm }: ConfirmViewProps)
       {/* Actions */}
       <div className="flex gap-3">
         <button
+          type="button"
           id="btn-confirm-cancel"
           onClick={onReRecord}
           className="flex-1 py-3.5 rounded-2xl font-bold text-sm font-sans active:scale-95 transition-transform flex items-center justify-center gap-2"
@@ -96,6 +97,7 @@ export function ConfirmView({ parsed, onReRecord, onConfirm }: ConfirmViewProps)
           Regravar
         </button>
         <button
+          type="button"
           id="btn-confirm-save"
           onClick={() => onConfirm(parsed)}
           className="flex-2 flex-grow py-3.5 rounded-2xl font-bold text-sm text-white font-sans active:scale-95 transition-transform flex items-center justify-center gap-2"
