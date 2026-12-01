@@ -20,6 +20,7 @@ export interface VoiceInputModalHandle {
 interface VoiceInputModalProps {
   ref?: Ref<VoiceInputModalHandle>
   isOpen: boolean
+  autoStartOnOpen?: boolean
   onClose: () => void
   /** Called only after the 3-second undo window closes without cancellation */
   onTransactionSaved: (transaction: ParsedTransaction) => void
@@ -29,12 +30,14 @@ interface VoiceInputModalProps {
 export function VoiceInputModal({
   ref,
   isOpen,
+  autoStartOnOpen = true,
   onClose,
   onTransactionSaved,
   onPurchaseDecision,
 }: VoiceInputModalProps) {
   const state = useVoiceModalState({
     isOpen,
+    autoStartOnOpen,
     onClose,
     onTransactionSaved,
     onPurchaseDecision,

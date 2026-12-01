@@ -29,6 +29,7 @@ export type ModalPhase =
 
 interface UseVoiceModalStateOptions {
   isOpen: boolean
+  autoStartOnOpen?: boolean
   onClose: () => void
   onTransactionSaved: (transaction: ParsedTransaction) => void
   onPurchaseDecision: (transaction: ParsedTransaction) => void
@@ -36,6 +37,7 @@ interface UseVoiceModalStateOptions {
 
 export function useVoiceModalState({
   isOpen,
+  autoStartOnOpen = true,
   onClose,
   onTransactionSaved,
   onPurchaseDecision,
@@ -148,7 +150,7 @@ export function useVoiceModalState({
     if (isOpen && !wasOpenRef.current) {
       wasOpenRef.current = true
       if (!gestureHandledOpenRef.current) {
-        if (shouldAutoStartVoice({ isOnline, isSupported })) {
+        if (shouldAutoStartVoice({ isOnline, isSupported, allowAutoStart: autoStartOnOpen })) {
           handleStartListening()
         } else if (!isSupported) {
           resetTranscript()
@@ -167,7 +169,7 @@ export function useVoiceModalState({
       resetTranscript()
       if (undoTimerRef.current) clearTimeout(undoTimerRef.current)
     }
-  }, [isOpen, isOnline, isSupported, handleStartListening, resetTranscript])
+  }, [isOpen, autoStartOnOpen, isOnline, isSupported, handleStartListening, resetTranscript])
 
   // ── Stop microphone immediately if device goes offline ────────
   useEffect(() => {
