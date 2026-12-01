@@ -85,19 +85,19 @@ Verificada automaticamente por `tests/themeContrast.test.ts` em ambos os temas:
 Execute no Android Chrome ou DevTools em **360×800px** (com área segura simulada se possível) alternando entre os dois temas:
 
 ### Tema Cottagecore (Claro)
-- [ ] **Home — Escudo sem contas fixas:** exibe convite para cadastrar contas fixas (nunca `"100% pagas"`) e tocar em `"Cadastrar contas fixas →"` abre `Ajustes`.
-- [ ] **Home — Pote Futuro com R$ 0,00 / R$ 240,00:** barra em `0%`, cor dourada/neutra, texto `"R$ 0,00 guardados de R$ 240,00 no mês"` e rodapé `"🌱 Comece no seu ritmo"` (sem alerta vermelho).
-- [ ] **Home — Pote Sobrevivência com meta R$ 0,00:** mostra `"Sem meta"`, `"Cadastre suas contas fixas em Ajustes"`, barra em `0%`, sem barra cheia.
-- [ ] **Home — Card Quarentena (se houver item):** texto principal, valor e badge numérica totalmente legíveis.
-- [ ] **Ajustes — Cards de prévia de tema:** o card `Dark Cozy` aparece com fundo espresso escuro `#2A2521` opaco e texto claro `#F3EFE6` perfeitamente legível mesmo com o tema claro ativo.
-- [ ] **Ajustes — Slider, botão e formulário em 360px:** slider `"Meta de Poupança"` em verde sálvia; botão `"🧹 Limpeza de Primavera — revisar assinaturas"` com padding e quebra sem cortar texto; formulário `"Contas Fixas"` sem barra de rolagem horizontal (`overflow-x`).
-- [ ] **Todas as abas — Folga inferior:** rolar até o fim de `Home`, `Histórico`, `Quarentena` e `Ajustes` e confirmar que `BottomNav` e `VoiceFAB` não cobrem campos de pote, `"Efeitos Sonoros"`, nem `"Recomeçar do Zero 🌿"`.
-- [ ] **PWA / Chrome Status Bar:** `<meta name="theme-color">` em `#FDFDF9`.
+- [ ok ] **Home — Escudo sem contas fixas:** exibe convite para cadastrar contas fixas (nunca `"100% pagas"`) e tocar em `"Cadastrar contas fixas →"` abre `Ajustes`.
+- [ ok ] **Home — Pote Futuro com R$ 0,00 / R$ 240,00:** barra em `0%`, cor dourada/neutra, texto `"R$ 0,00 guardados de R$ 240,00 no mês"` e rodapé `"🌱 Comece no seu ritmo"` (sem alerta vermelho).
+- [ok ] **Home — Pote Sobrevivência com meta R$ 0,00:** mostra `"Sem meta"`, `"Cadastre suas contas fixas em Ajustes"`, barra em `0%`, sem barra cheia.
+- [ok ] **Home — Card Quarentena (se houver item):** texto principal, valor e badge numérica totalmente legíveis.
+- [ok ] **Ajustes — Cards de prévia de tema:** o card `Dark Cozy` aparece com fundo espresso escuro `#2A2521` opaco e texto claro `#F3EFE6` perfeitamente legível mesmo com o tema claro ativo.
+- [ok ] **Ajustes — Slider, botão e formulário em 360px:** slider `"Meta de Poupança"` em verde sálvia; botão `"🧹 Limpeza de Primavera — revisar assinaturas"` com padding e quebra sem cortar texto; formulário `"Contas Fixas"` sem barra de rolagem horizontal (`overflow-x`).
+- [ ok] **Todas as abas — Folga inferior:** rolar até o fim de `Home`, `Histórico`, `Quarentena` e `Ajustes` e confirmar que `BottomNav` e `VoiceFAB` não cobrem campos de pote, `"Efeitos Sonoros"`, nem `"Recomeçar do Zero 🌿"`.
+- [ ok] **PWA / Chrome Status Bar:** `<meta name="theme-color">` em `#FDFDF9`.
 
 ### Tema Dark Cozy (Escuro)
-- [ ] **Ajustes — Cards de prévia de tema:** o card `Cottagecore` aparece com fundo creme claro `#FAF6F0` opaco e texto escuro `#3A322C` perfeitamente legível mesmo com o tema escuro ativo.
-- [ ] **Home — Banner do escudo:** fundo `#2A2521`, título em `#F3EFE6` e subtítulo em `#C2B8A8` com leitura confortável.
-- [ ] **Home — Card Quarentena e Potes:** nenhuma caixa branca estourada (`rgba(255,255,255,0.6)`); todos os rótulos, percentuais, valores e alertas em vermelho `#F07167` têm leitura clara sem esforço.
-- [ ] **Ajustes — Formulário e botões em 360px:** zero overflow horizontal no cadastro de conta fixa; `"Limpeza de Primavera"` e `"Recomeçar do Zero 🌿"` legíveis e proporcionais.
-- [ ] **Todas as abas — Folga inferior e foco de teclado:** focar `"Novo pote"` no fim de `"Seus potes"` mantém o input visível acima do `VoiceFAB`.
-- [ ] **PWA / Chrome Status Bar:** `<meta name="theme-color">` atualizado para `#1E1B18` imediatamente ao alternar o tema.
+- [ ok] **Ajustes — Cards de prévia de tema:** o card `Cottagecore` aparece com fundo creme claro `#FAF6F0` opaco e texto escuro `#3A322C` perfeitamente legível mesmo com o tema escuro ativo.
+- [ok ] **Home — Banner do escudo:** fundo `#2A2521`, título em `#F3EFE6` e subtítulo em `#C2B8A8` com leitura confortável.
+- [ok ] **Home — Card Quarentena e Potes:** nenhuma caixa branca estourada (`rgba(255,255,255,0.6)`); todos os rótulos, percentuais, valores e alertas em vermelho `#F07167` têm leitura clara sem esforço.
+- [ ok] **Ajustes — Formulário e botões em 360px:** zero overflow horizontal no cadastro de conta fixa; `"Limpeza de Primavera"` e `"Recomeçar do Zero 🌿"` legíveis e proporcionais.
+- [ ok] **Todas as abas — Folga inferior e foco de teclado:** focar `"Novo pote"` no fim de `"Seus potes"` mantém o input visível acima do `VoiceFAB`.
+- [ ok] **PWA / Chrome Status Bar:** `<meta name="theme-color">` atualizado para `#1E1B18` imediatamente ao alternar o tema.
