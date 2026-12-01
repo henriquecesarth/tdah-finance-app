@@ -1,5 +1,7 @@
 import { Heart, Home, TrendingUp, Sparkles } from 'lucide-react'
 import type { Bucket } from '../types/finance'
+import { evaluateBucketProgress } from '../domain/bucketProgress'
+import { fromCents, toCents } from '../domain/financialCore'
 
 interface BucketCardProps {
   bucket: Bucket
@@ -63,15 +65,38 @@ function formatCurrency(value: number) {
 export function BucketCard({ bucket, onClick }: BucketCardProps) {
   const Icon = iconMap[bucket.iconName as IconName] ?? Home
   const accent = accentMap[bucket.colorClass]
-  const pct = Math.min((bucket.spent / bucket.limit) * 100, 100)
-  const remaining = Math.max(bucket.limit - bucket.spent, 0)
-  const isDanger = pct > 85
-  const isTithe = bucket.id === 'tithe'
+  const state = evaluateBucketProgress({
+    id: bucket.id,
+    currentCents: toCents(bucket.spent),
+    limitCents: toCents(bucket.limit),
+  })
+  const primaryDisplay = formatCurrency(fromCents(state.primaryAmountCents))
+  const ariaSummary = state.isEmpty
+    ? `Pote ${bucket.label}: sem meta definida. ${state.emptyInvite ?? ''}`
+    : state.mode === 'accumulation'
+    ? `Pote ${bucket.label}: ${primaryDisplay} guardados de ${formatCurrency(bucket.limit)}`
+    : state.mode === 'allocation'
+    ? `Pote ${bucket.label}: ${primaryDisplay} separados`
+    : `Pote ${bucket.label}: ${primaryDisplay} restantes`
+
+  const subtitle = state.isEmpty
+    ? state.emptyInvite
+    : state.mode === 'allocation'
+    ? state.statusText
+    : state.mode === 'accumulation'
+    ? `guardados de ${formatCurrency(bucket.limit)} no mês`
+    : `de ${formatCurrency(bucket.limit)} no mês`
+
+  const barFill = state.isDanger
+    ? 'var(--color-danger)'
+    : state.mode === 'accumulation' && state.tone === 'complete'
+    ? 'var(--color-sage)'
+    : accent.fill
 
   return (
     <button
       id={`bucket-${bucket.id}`}
-      aria-label={`Pote ${bucket.label}: ${formatCurrency(remaining)} restantes`}
+      aria-label={ariaSummary}
       onClick={onClick}
       className="relative w-full text-left p-4 rounded-2xl overflow-hidden border shadow-theme-card active:scale-[0.98] transition-all duration-200 focus-visible:ring-2 focus-visible:outline-none"
       style={{
@@ -96,12 +121,12 @@ export function BucketCard({ bucket, onClick }: BucketCardProps) {
         <span className="text-xl" aria-hidden="true">{bucket.emoji}</span>
       </div>
 
-      {/* Remaining amount */}
+      {/* Headline amount */}
       <p className="text-2xl font-bold text-theme-primary leading-none mb-0.5" style={{ fontFamily: 'var(--font-display)' }}>
-        {formatCurrency(isTithe ? bucket.limit : remaining)}
+        {state.isEmpty ? 'Sem meta' : primaryDisplay}
       </p>
       <p className="text-xs text-theme-secondary mb-3 font-sans">
-        {isTithe ? 'separado com gratidão 🌿' : `de ${formatCurrency(bucket.limit)} no mês`}
+        {subtitle}
       </p>
 
       {/* Progress bar */}
@@ -112,18 +137,25 @@ export function BucketCard({ bucket, onClick }: BucketCardProps) {
         <div
           className="h-full rounded-full transition-all duration-700"
           style={{
-            width: `${pct}%`,
-            background: isDanger ? 'var(--color-danger)' : accent.fill,
+            width: `${state.barPercent}%`,
+            background: barFill,
           }}
         />
       </div>
 
-      {/* Danger label */}
-      {isDanger && (
+      {/* Status message */}
+      {state.isDanger ? (
         <p className="text-xs text-theme-danger mt-1.5 font-semibold font-sans">
-          🍁 {pct.toFixed(0)}% utilizado — cuidado!
+          {state.statusText}
         </p>
-      )}
+      ) : (state.isEmpty || state.mode === 'accumulation') && state.statusText ? (
+        <p
+          className="text-xs mt-1.5 font-semibold font-sans"
+          style={{ color: state.mode === 'accumulation' && state.tone === 'complete' ? 'var(--color-sage-text)' : accent.text }}
+        >
+          {state.statusText}
+        </p>
+      ) : null}
     </button>
   )
 }
