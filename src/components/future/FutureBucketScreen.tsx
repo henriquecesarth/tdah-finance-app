@@ -25,7 +25,7 @@ export function FutureBucketScreen({ profile, onBack, onUpdated }: FutureBucketS
   const max = Math.max(...monthlyTotals, 1)
   async function saveDeposit() { const value = parseFloat(amount.replace(',', '.')); if (!value || value <= 0) return; depositCommandKeyRef.current ??= createIdempotencyKey(); setIsSaving(true); const result = await addFutureContribution(value, 'adhoc_deposit', 'Aporte avulso para o Futuro', depositCommandKeyRef.current); setIsSaving(false); if (result.success) { depositCommandKeyRef.current = null; setAmount(''); setIsDepositOpen(false); triggerHaptic(40); playSuccessChime(); await load(); onUpdated() } }
   async function saveInitial() { const value = Math.max(0, parseFloat(initialBalance.replace(',', '.')) || 0); await updateUserProfile({ initialFutureBalance: value }); onUpdated() }
-  return <div className="px-5 mt-4 pb-40 space-y-5 font-sans animate-modal-slide-up">
+  return <div className="px-5 mt-4 pb-6 space-y-5 font-sans animate-modal-slide-up">
     <button type="button" onClick={onBack} className="flex items-center gap-1 text-sm font-bold text-theme-secondary"><ArrowLeft size={17} />Voltar</button>
     <div><p className="text-xs font-bold uppercase tracking-wider text-theme-sage-text">Pote Futuro</p><h2 className="text-xl font-bold text-theme-primary">Sua colheita, no seu ritmo</h2></div>
     <section className="p-5 rounded-card bg-theme-sage-light border border-theme-sage/30 text-center space-y-2"><div className="w-12 h-12 mx-auto rounded-2xl bg-theme-sage text-white flex items-center justify-center"><Sprout size={24} /></div><p className="text-3xl font-bold text-theme-primary font-display">{money(total)}</p><p className="text-sm font-bold text-theme-sage-text">protegidos para o seu amanhã 🌿</p></section>

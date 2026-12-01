@@ -330,14 +330,14 @@ function MainAppContent() {
       />
 
       {/* Scrollable content */}
-      <div className="relative z-10 pb-36 max-w-lg mx-auto">
+      <div className="relative z-10 max-w-lg mx-auto">
         <Header
           userName={currentUser.name}
           avatarInitial={currentUser.avatarInitial}
           onSettingsClick={handleSettingsClick}
         />
 
-        <main>
+        <main className="pb-app-shell">
           {isFutureBucketOpen ? (
             <FutureBucketScreen profile={data?.profile ?? null} onBack={() => setIsFutureBucketOpen(false)} onUpdated={refetch} />
           ) : isLoading ? (

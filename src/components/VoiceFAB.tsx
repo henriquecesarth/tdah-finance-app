@@ -64,7 +64,7 @@ export function VoiceFAB({ onPress, className }: VoiceFABProps) {
         `}
         style={{
           background: 'var(--color-fab-gradient, var(--color-fab))',
-          backgroundImage: 'linear-gradient(135deg, var(--color-sage) 0%, #6B8E52 100%)',
+          backgroundImage: 'linear-gradient(135deg, var(--color-fab) 0%, var(--color-fab-hover) 100%)',
           boxShadow: isPressed
             ? '0 2px 8px rgba(135,169,107,0.3)'
             : '0 4px 16px rgba(135,169,107,0.4)',

@@ -17,7 +17,7 @@ import {
   BellRing,
 } from 'lucide-react'
 import type { UserProfile, FixedExpense, Transaction, ImpulseItem, IncomeType } from '../../types/finance'
-import type { ThemeId } from '../../theme'
+import { THEMES, type ThemeId } from '../../theme'
 import {
   addFixedExpense,
   deleteFixedExpense,
@@ -252,7 +252,7 @@ export function SettingsScreen({
   }
 
   return (
-    <div className="px-5 mt-4 pb-40 space-y-6 font-sans animate-modal-slide-up">
+    <div className="px-5 mt-4 pb-6 space-y-6 font-sans animate-modal-slide-up">
       {/* Title */}
       <div>
         <h2 className="text-xl font-bold text-theme-primary">Configurações & Ajustes</h2>
@@ -272,77 +272,54 @@ export function SettingsScreen({
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          {/* Cottagecore Option */}
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic(30)
-              onThemeChange('cottagecore')
-            }}
-            className={`
-              relative text-left p-4 rounded-2xl border transition-all duration-200
-              ${
-                currentTheme === 'cottagecore'
-                  ? 'border-theme-sage bg-theme-surface-alt ring-2 ring-theme-sage/30 shadow-md'
-                  : 'border-theme-border bg-theme-surface hover:border-theme-border-strong'
-              }
-            `}
-          >
-            <div className="flex items-center justify-between mb-2">
-              <span className="font-bold text-sm text-[#3A322C]">Cottagecore</span>
-              {currentTheme === 'cottagecore' && (
-                <div className="w-6 h-6 rounded-full bg-[#87A96B] flex items-center justify-center text-white">
-                  <Check size={14} strokeWidth={3} />
+          {([THEMES.cottagecore, THEMES['dark-cozy']] as const).map((palette) => {
+            const isSelected = currentTheme === palette.id
+            return (
+              <button
+                key={palette.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => {
+                  triggerHaptic(30)
+                  onThemeChange(palette.id)
+                }}
+                className="relative text-left p-4 rounded-2xl border transition-all duration-200"
+                style={{
+                  backgroundColor: palette.colorSurface,
+                  borderColor: isSelected ? palette.colorAccentSage : palette.colorBorderStrong,
+                  color: palette.colorTextPrimary,
+                  boxShadow: isSelected ? `0 0 0 2px ${palette.colorAccentSage}` : undefined,
+                }}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-bold text-sm" style={{ color: palette.colorTextPrimary }}>
+                    {palette.label}
+                  </span>
+                  {isSelected && (
+                    <div
+                      className="w-6 h-6 rounded-full flex items-center justify-center text-white"
+                      style={{ backgroundColor: palette.colorAccentSage }}
+                    >
+                      <Check size={14} strokeWidth={3} />
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-            <p className="text-xs text-[#7A6F65] mb-3 leading-relaxed">
-              Creme, sálvia e terracota — acolhedor como uma tarde no campo.
-            </p>
-            {/* Color Swatches */}
-            <div className="flex items-center gap-1.5">
-              <span className="w-5 h-5 rounded-full bg-[#FDFDF9] border border-[#CEC8BC]" />
-              <span className="w-5 h-5 rounded-full bg-[#87A96B]" />
-              <span className="w-5 h-5 rounded-full bg-[#DDA15E]" />
-              <span className="w-5 h-5 rounded-full bg-[#F4ACB7]" />
-            </div>
-          </button>
-
-          {/* Dark Cozy Option */}
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic(30)
-              onThemeChange('dark-cozy')
-            }}
-            className={`
-              relative text-left p-4 rounded-2xl border transition-all duration-200
-              ${
-                currentTheme === 'dark-cozy'
-                  ? 'border-theme-sage bg-[#2A2521] ring-2 ring-theme-sage/30 shadow-md text-[#F3EFE6]'
-                  : 'border-theme-border bg-[#2A2521]/60 hover:border-theme-border-strong text-[#F3EFE6]'
-              }
-            `}
-          >
-            <div className="flex items-center justify-between mb-2">
-              <span className="font-bold text-sm text-[#F3EFE6]">Dark Cozy</span>
-              {currentTheme === 'dark-cozy' && (
-                <div className="w-6 h-6 rounded-full bg-[#6B8E62] flex items-center justify-center text-white">
-                  <Check size={14} strokeWidth={3} />
+                <p className="text-xs mb-3 leading-relaxed" style={{ color: palette.colorTextSecondary }}>
+                  {palette.description}
+                </p>
+                {/* Color Swatches */}
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="w-5 h-5 rounded-full border"
+                    style={{ backgroundColor: palette.colorBg, borderColor: palette.colorBorderStrong }}
+                  />
+                  <span className="w-5 h-5 rounded-full" style={{ backgroundColor: palette.colorAccentSage }} />
+                  <span className="w-5 h-5 rounded-full" style={{ backgroundColor: palette.colorAccentTerra }} />
+                  <span className="w-5 h-5 rounded-full" style={{ backgroundColor: palette.colorAccentRose }} />
                 </div>
-              )}
-            </div>
-            <p className="text-xs text-[#B0A696] mb-3 leading-relaxed">
-              Café espresso e madeira escura — relaxante e suave para a visão.
-            </p>
-            {/* Color Swatches */}
-            <div className="flex items-center gap-1.5">
-              <span className="w-5 h-5 rounded-full bg-[#1E1B18] border border-[#3D3630]" />
-              <span className="w-5 h-5 rounded-full bg-[#6B8E62]" />
-              <span className="w-5 h-5 rounded-full bg-[#E0A96D]" />
-              <span className="w-5 h-5 rounded-full bg-[#E08D98]" />
-            </div>
-          </button>
+              </button>
+            )
+          })}
         </div>
       </section>
 
@@ -409,7 +386,13 @@ export function SettingsScreen({
           <div className="rounded-2xl border border-theme-sage/30 bg-theme-sage-light p-3.5 space-y-2">
             <label className="flex items-center justify-between gap-3 cursor-pointer">
               <span className="text-xs font-bold text-theme-sage-text">Separar Dízimo/Contribuição automaticamente?</span>
-              <input type="checkbox" checked={enableTithe} onChange={(e) => setEnableTithe(e.target.checked)} className="h-5 w-5 accent-theme-sage cursor-pointer" />
+              <input
+                type="checkbox"
+                checked={enableTithe}
+                onChange={(e) => setEnableTithe(e.target.checked)}
+                className="h-5 w-5 accent-theme-sage cursor-pointer"
+                style={{ accentColor: 'var(--color-sage)' }}
+              />
             </label>
             {enableTithe && (
               <div className="flex items-center gap-2 text-xs text-theme-sage-text">
@@ -480,7 +463,8 @@ export function SettingsScreen({
               step="5"
               value={savingsGoal}
               onChange={(e) => setSavingsGoal(Number(e.target.value))}
-              className="w-full accent-theme-sage cursor-pointer"
+              className="w-full accent-theme-sage cursor-pointer h-2"
+              style={{ accentColor: 'var(--color-sage)' }}
             />
           </div>
 
@@ -506,7 +490,7 @@ export function SettingsScreen({
         <button
           type="button"
           onClick={() => setIsSubscriptionReviewOpen(true)}
-          className="w-full py-3 rounded-2xl border border-theme-sage/30 bg-theme-sage-light text-theme-sage-text font-bold text-sm hover:opacity-90 transition-all"
+          className="w-full px-4 py-3.5 rounded-2xl border border-theme-sage bg-theme-sage-light text-theme-sage font-bold text-sm leading-snug whitespace-normal break-words text-center hover:opacity-90 transition-all"
         >
           🧹 Limpeza de Primavera — revisar assinaturas
         </button>
@@ -551,41 +535,44 @@ export function SettingsScreen({
           )}
 
           {/* Add Fixed Expense Form */}
-          <form onSubmit={handleAddExpense} className="flex gap-2 pt-1">
+          <form onSubmit={handleAddExpense} className="space-y-2 pt-1">
             <input
               type="text"
               placeholder="Ex: Luz, Internet"
               value={newExpenseTitle}
               onChange={(e) => setNewExpenseTitle(e.target.value)}
-              className="flex-1 px-3 py-2 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+              className="w-full min-w-0 px-3 py-2.5 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
             />
-            <select
-              value={newExpenseCategory}
-              onChange={(e) => setNewExpenseCategory(e.target.value as FixedExpense['category'])}
-              aria-label="Categoria da despesa fixa"
-              className="w-28 px-2 py-2 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary"
-            >
-              <option value="other">Conta</option>
-              <option value="assinatura">Assinatura</option>
-              <option value="streaming">Streaming</option>
-              <option value="serviço">Serviço</option>
-            </select>
-            <input
-              type="number"
-              step="0.01"
-              placeholder="R$ Valor"
-              value={newExpenseAmount}
-              onChange={(e) => setNewExpenseAmount(e.target.value)}
-              className="w-24 px-3 py-2 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
-            />
-            <button
-              type="submit"
-              disabled={isAddingExpense || !newExpenseTitle.trim() || !newExpenseAmount}
-              className="p-2 rounded-xl bg-theme-sage text-white hover:opacity-90 disabled:opacity-50 transition-all flex items-center justify-center min-w-[36px]"
-              title="Adicionar conta fixa"
-            >
-              <Plus size={18} />
-            </button>
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
+              <select
+                value={newExpenseCategory}
+                onChange={(e) => setNewExpenseCategory(e.target.value as FixedExpense['category'])}
+                aria-label="Categoria da despesa fixa"
+                className="min-w-0 w-full px-2.5 py-2.5 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary"
+              >
+                <option value="other">Conta</option>
+                <option value="assinatura">Assinatura</option>
+                <option value="streaming">Streaming</option>
+                <option value="serviço">Serviço</option>
+              </select>
+              <input
+                type="number"
+                step="0.01"
+                placeholder="R$ Valor"
+                value={newExpenseAmount}
+                onChange={(e) => setNewExpenseAmount(e.target.value)}
+                className="min-w-0 w-full px-3 py-2.5 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+              />
+              <button
+                type="submit"
+                disabled={isAddingExpense || !newExpenseTitle.trim() || !newExpenseAmount}
+                className="px-3.5 py-2.5 rounded-xl bg-theme-sage text-white hover:opacity-90 disabled:opacity-50 transition-all flex items-center justify-center min-h-[40px] min-w-[40px]"
+                title="Adicionar conta fixa"
+                aria-label="Adicionar conta fixa"
+              >
+                <Plus size={18} />
+              </button>
+            </div>
           </form>
         </div>
       </section>
@@ -758,7 +745,7 @@ export function SettingsScreen({
       <section className="p-5 rounded-card bg-theme-surface border border-theme-border shadow-card space-y-3">
         <h3 className="font-bold text-base text-theme-primary">Área de Recomeço</h3>
         <p className="text-xs text-theme-secondary leading-relaxed">Apaga seu histórico e permite refazer o questionário inicial com a página totalmente em branco.</p>
-        <button type="button" onClick={() => setIsResetModalOpen(true)} className="w-full py-3 rounded-2xl border border-theme-border font-bold text-sm text-white hover:opacity-90" style={{ background: '#DDA15E' }}>
+        <button type="button" onClick={() => setIsResetModalOpen(true)} className="w-full px-4 py-3 rounded-2xl border border-theme-terra bg-theme-terra-light text-theme-terra font-bold text-sm hover:opacity-90 transition-all">
           Recomeçar do Zero 🌿
         </button>
       </section>

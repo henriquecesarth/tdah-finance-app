@@ -206,12 +206,14 @@ function ImpulseCard({ item, hourlyRate, onCancel, onBuyClick }: ImpulseCardProp
             className="flex-1 py-3 px-3 rounded-2xl font-bold text-xs font-sans active:scale-95 transition-all flex items-center justify-center gap-1.5 border disabled:opacity-40"
             style={{
               background: countdownState.unlocked
-                ? 'var(--color-terra)'
+                ? 'var(--color-terra-light)'
                 : 'var(--color-surface-alt)',
               borderColor: countdownState.unlocked
                 ? 'var(--color-terra)'
                 : 'var(--color-border)',
-              color: countdownState.unlocked ? '#fff' : 'var(--color-text-muted)',
+              color: countdownState.unlocked
+                ? 'var(--color-terra-text)'
+                : 'var(--color-text-muted)',
             }}
           >
             {countdownState.unlocked ? <Unlock size={14} /> : <Lock size={14} />}
@@ -286,7 +288,7 @@ export function ImpulseQuarantinePanel({
   }
 
   return (
-    <div className="px-5 mt-4 pb-40 space-y-4 font-sans animate-modal-slide-up">
+    <div className="px-5 mt-4 pb-6 space-y-4 font-sans animate-modal-slide-up">
       {/* Title */}
       <div>
         <h2 className="text-xl font-bold text-theme-primary">Quarentena de Impulsos 48h</h2>

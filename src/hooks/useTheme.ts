@@ -1,8 +1,22 @@
 import { useState, useEffect } from 'react'
-import type { ThemeId } from '../theme'
+import { getThemeColorMeta, type ThemeId } from '../theme'
 import { updateUserProfile } from '../services/financeService'
 
 const LOCAL_STORAGE_THEME_KEY = 'tdah_theme'
+
+function applyThemeToDocument(theme: ThemeId) {
+  document.documentElement.setAttribute('data-theme', theme)
+  document.documentElement.style.colorScheme = theme === 'dark-cozy' ? 'dark' : 'light'
+
+  const themeColor = getThemeColorMeta(theme)
+  let metaThemeColor = document.querySelector('meta[name="theme-color"]')
+  if (!metaThemeColor) {
+    metaThemeColor = document.createElement('meta')
+    metaThemeColor.setAttribute('name', 'theme-color')
+    document.head.appendChild(metaThemeColor)
+  }
+  metaThemeColor.setAttribute('content', themeColor)
+}
 
 export function useTheme(initialFromProfile?: string) {
   const [theme, setThemeState] = useState<ThemeId>(() => {
@@ -28,15 +42,15 @@ export function useTheme(initialFromProfile?: string) {
     }
   }, [initialFromProfile])
 
-  // Apply theme to document root element
+  // Apply theme to document root element & status bar meta tag
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
+    applyThemeToDocument(theme)
     localStorage.setItem(LOCAL_STORAGE_THEME_KEY, theme)
   }, [theme])
 
   async function setTheme(newTheme: ThemeId) {
     setThemeState(newTheme)
-    document.documentElement.setAttribute('data-theme', newTheme)
+    applyThemeToDocument(newTheme)
     localStorage.setItem(LOCAL_STORAGE_THEME_KEY, newTheme)
 
     // Optional background sync to Supabase profile

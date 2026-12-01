@@ -26,7 +26,7 @@ export function BreathingRoomCard({
     : 'Você já tem clareza sobre o que está protegido neste ciclo.'
 
   return (
-    <section className="mx-5 mt-2 p-4 rounded-2xl border border-theme-border font-sans" style={{ background: '#F7F4EB' }} aria-label="Dias de respiro">
+    <section className="mx-5 mt-2 p-4 rounded-2xl border border-theme bg-theme-surface shadow-theme-card font-sans" aria-label="Dias de respiro">
       <div className="flex items-start gap-3">
         <div className="w-9 h-9 shrink-0 rounded-xl bg-theme-sage-light text-theme-sage flex items-center justify-center"><ShieldCheck size={19} /></div>
         <div className="min-w-0 flex-1">
