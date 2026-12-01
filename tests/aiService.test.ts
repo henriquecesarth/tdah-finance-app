@@ -90,6 +90,28 @@ test('configuração ausente e erros da Edge Function são controlados', async (
       && error.code === 'provider_not_configured'
       && error.message === 'A interpretação por IA não está configurada. Tente novamente mais tarde.',
   )
+
+  const rateLimitedInvoke: EdgeFunctionInvoker = async () => ({
+    data: null,
+    error: {
+      context: {
+        json: async () => ({
+          error: {
+            code: 'rate_limited',
+            message: 'Bearer gsk_secret_should_not_leak',
+          },
+        }),
+      },
+    },
+  })
+
+  await assert.rejects(
+    parseTransactionViaEdgeFunction('Gastei 50 reais no mercado', rateLimitedInvoke),
+    (error: unknown) =>
+      error instanceof AIServiceError
+      && error.code === 'rate_limited'
+      && error.message === 'Muitos registros seguidos. Espere um minuto ou complete os campos abaixo.',
+  )
 })
 
 test('falha da Edge Function não aciona fetch nem fallback direto', async () => {
