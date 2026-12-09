@@ -8,7 +8,14 @@ interface AuthGuardProps {
 }
 
 export function AuthGuard({ children }: AuthGuardProps) {
-  const { user, loading, signInWithMagicLink, signInWithGoogle } = useAuth()
+  const {
+    user,
+    loading,
+    isSupabaseConfigured,
+    authNotice,
+    signInWithMagicLink,
+    signInWithGoogle,
+  } = useAuth()
   const [isDemoMode, setIsDemoMode] = useState(false)
 
   // 1. Loading state with smooth Cottagecore skeleton loader
@@ -40,6 +47,8 @@ export function AuthGuard({ children }: AuthGuardProps) {
         onMagicLink={signInWithMagicLink}
         onGoogleLogin={signInWithGoogle}
         onDemoAccess={() => setIsDemoMode(true)}
+        isSupabaseConfigured={isSupabaseConfigured}
+        initialNotice={authNotice}
       />
     )
   }

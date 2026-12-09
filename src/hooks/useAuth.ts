@@ -1,36 +1,67 @@
 import { useState, useEffect } from 'react'
 import type { User, Session } from '@supabase/supabase-js'
-import { supabase } from '../lib/supabase'
+import { supabase, isSupabaseConfigured } from '../lib/supabase'
+import {
+  classifyAuthError,
+  getFriendlyAuthErrorMessage,
+  SUPABASE_NOT_CONFIGURED_AUTH_MESSAGE,
+  SUPABASE_UNAVAILABLE_AUTH_MESSAGE,
+} from '../domain/authStatus'
 
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null)
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(true)
+  const [authNotice, setAuthNotice] = useState<string | null>(null)
 
   useEffect(() => {
+    let isMounted = true
+
     if (!supabase) {
       // Mock / Demo mode when Supabase credentials are missing
       setUser(null)
       setSession(null)
+      setAuthNotice(null)
       setLoading(false)
-      return
+      return () => {
+        isMounted = false
+      }
     }
 
     // Fetch initial session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session)
-      setUser(session?.user ?? null)
-      setLoading(false)
-    })
+    supabase.auth.getSession()
+      .then(({ data: { session }, error }) => {
+        if (!isMounted) return
+        if (error && classifyAuthError(error) === 'service_unavailable') {
+          setAuthNotice(SUPABASE_UNAVAILABLE_AUTH_MESSAGE)
+        }
+        setSession(session)
+        setUser(session?.user ?? null)
+        setLoading(false)
+      })
+      .catch((err: unknown) => {
+        if (!isMounted) return
+        if (classifyAuthError(err) === 'service_unavailable') {
+          setAuthNotice(SUPABASE_UNAVAILABLE_AUTH_MESSAGE)
+        }
+        setSession(null)
+        setUser(null)
+        setLoading(false)
+      })
 
     // Listen to Auth State changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!isMounted) return
+      if (session) {
+        setAuthNotice(null)
+      }
       setSession(session)
       setUser(session?.user ?? null)
       setLoading(false)
     })
 
     return () => {
+      isMounted = false
       subscription.unsubscribe()
     }
   }, [])
@@ -38,45 +69,50 @@ export function useAuth() {
   // Send Magic Link (OTP Email)
   async function signInWithMagicLink(email: string) {
     if (!supabase) {
-      console.info('[useAuth] Supabase not configured — simulating Magic Link sent to:', email)
+      return { success: false, error: SUPABASE_NOT_CONFIGURED_AUTH_MESSAGE }
+    }
+
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: {
+          emailRedirectTo: window.location.origin,
+        },
+      })
+
+      if (error) {
+        return { success: false, error: getFriendlyAuthErrorMessage(error, 'magic_link') }
+      }
+
+      setAuthNotice(null)
       return { success: true }
+    } catch (err: unknown) {
+      return { success: false, error: getFriendlyAuthErrorMessage(err, 'magic_link') }
     }
-
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo: window.location.origin,
-      },
-    })
-
-    if (error) {
-      console.error('[useAuth] Magic Link error:', error.message)
-      return { success: false, error: error.message }
-    }
-
-    return { success: true }
   }
 
   // Google OAuth Login
   async function signInWithGoogle() {
     if (!supabase) {
-      console.info('[useAuth] Supabase not configured — simulating Google Auth login')
+      return { success: false, error: SUPABASE_NOT_CONFIGURED_AUTH_MESSAGE }
+    }
+
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+        },
+      })
+
+      if (error) {
+        return { success: false, error: getFriendlyAuthErrorMessage(error, 'google') }
+      }
+
       return { success: true }
+    } catch (err: unknown) {
+      return { success: false, error: getFriendlyAuthErrorMessage(err, 'google') }
     }
-
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: window.location.origin,
-      },
-    })
-
-    if (error) {
-      console.error('[useAuth] Google Auth error:', error.message)
-      return { success: false, error: error.message }
-    }
-
-    return { success: true }
   }
 
   // Logout
@@ -87,15 +123,18 @@ export function useAuth() {
       return { success: true }
     }
 
-    const { error } = await supabase.auth.signOut()
-    if (error) {
-      console.error('[useAuth] SignOut error:', error.message)
-      return { success: false, error: error.message }
-    }
+    try {
+      const { error } = await supabase.auth.signOut()
+      if (error) {
+        return { success: false, error: 'Não foi possível encerrar a sessão agora. Tente novamente.' }
+      }
 
-    setUser(null)
-    setSession(null)
-    return { success: true }
+      setUser(null)
+      setSession(null)
+      return { success: true }
+    } catch {
+      return { success: false, error: 'Não foi possível encerrar a sessão agora. Tente novamente.' }
+    }
   }
 
   return {
@@ -103,6 +142,8 @@ export function useAuth() {
     session,
     loading,
     isAuthenticated: Boolean(user),
+    isSupabaseConfigured: Boolean(isSupabaseConfigured),
+    authNotice,
     signInWithMagicLink,
     signInWithGoogle,
     signOut,

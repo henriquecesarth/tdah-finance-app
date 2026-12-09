@@ -1,15 +1,24 @@
 import { useState } from 'react'
 import { Mail, Sparkles, Check, ArrowRight, ShieldCheck, Heart } from 'lucide-react'
 import { triggerHaptic, playSuccessChime } from '../../utils/feedback'
+import { SUPABASE_NOT_CONFIGURED_AUTH_MESSAGE } from '../../domain/authStatus'
 import { GoogleLoginButton } from './GoogleLoginButton'
 
 interface LoginScreenProps {
   onMagicLink: (email: string) => Promise<{ success: boolean; error?: string }>
   onGoogleLogin: () => Promise<{ success: boolean; error?: string }>
   onDemoAccess?: () => void
+  isSupabaseConfigured?: boolean
+  initialNotice?: string | null
 }
 
-export function LoginScreen({ onMagicLink, onGoogleLogin, onDemoAccess }: LoginScreenProps) {
+export function LoginScreen({
+  onMagicLink,
+  onGoogleLogin,
+  onDemoAccess,
+  isSupabaseConfigured = true,
+  initialNotice = null,
+}: LoginScreenProps) {
   const [email, setEmail] = useState('')
   const [isSending, setIsSending] = useState(false)
   const [isSent, setIsSent] = useState(false)
@@ -66,6 +75,18 @@ export function LoginScreen({ onMagicLink, onGoogleLogin, onDemoAccess }: LoginS
 
         {/* Card Main */}
         <div className="p-6 rounded-card bg-theme-surface border border-theme-border shadow-card space-y-5">
+          {!isSupabaseConfigured && (
+            <p className="text-xs px-3 py-2.5 rounded-xl bg-theme-terra-light border border-theme-terra/30 text-theme-terra-text leading-relaxed">
+              {SUPABASE_NOT_CONFIGURED_AUTH_MESSAGE}
+            </p>
+          )}
+
+          {isSupabaseConfigured && initialNotice && !errorMessage && !isSent && (
+            <p className="text-xs px-3 py-2.5 rounded-xl bg-theme-terra-light border border-theme-terra/30 text-theme-terra-text leading-relaxed">
+              {initialNotice}
+            </p>
+          )}
+
           {isSent ? (
             /* Magic Link Sent State */
             <div className="text-center space-y-4 py-2 animate-modal-slide-up">
@@ -109,10 +130,11 @@ export function LoginScreen({ onMagicLink, onGoogleLogin, onDemoAccess }: LoginS
                   <input
                     type="email"
                     required
+                    disabled={!isSupabaseConfigured}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="seu.email@exemplo.com"
-                    className="w-full pl-10 pr-3.5 py-3 rounded-xl border border-theme-border bg-theme-bg text-theme-primary text-sm focus:outline-none focus:ring-2 focus:ring-theme-sage/40 transition-all"
+                    className="w-full pl-10 pr-3.5 py-3 rounded-xl border border-theme-border bg-theme-bg text-theme-primary text-sm focus:outline-none focus:ring-2 focus:ring-theme-sage/40 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                   />
                 </div>
               </div>
@@ -125,8 +147,8 @@ export function LoginScreen({ onMagicLink, onGoogleLogin, onDemoAccess }: LoginS
 
               <button
                 type="submit"
-                disabled={isSending || !email.trim()}
-                className="w-full py-3 px-4 rounded-xl bg-theme-sage text-white font-bold text-sm hover:opacity-95 active:scale-[0.98] disabled:opacity-50 transition-all flex items-center justify-center gap-2 shadow-sm"
+                disabled={!isSupabaseConfigured || isSending || !email.trim()}
+                className="w-full py-3 px-4 rounded-xl bg-theme-sage text-white font-bold text-sm hover:opacity-95 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 shadow-sm"
               >
                 <span>{isSending ? 'Enviando link...' : 'Receber Link de Acesso'}</span>
                 <ArrowRight size={16} />
@@ -146,7 +168,8 @@ export function LoginScreen({ onMagicLink, onGoogleLogin, onDemoAccess }: LoginS
 
               {/* Google OAuth Button */}
               <GoogleLoginButton
-                onSuccess={() => onGoogleLogin()}
+                onGoogleLogin={onGoogleLogin}
+                disabled={!isSupabaseConfigured}
               />
             </>
           )}

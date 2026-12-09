@@ -1,43 +1,33 @@
 import { useState } from 'react'
-import { supabase } from '../../lib/supabase'
 import { triggerHaptic } from '../../utils/feedback'
+import {
+  DEFAULT_GOOGLE_AUTH_ERROR_MESSAGE,
+  getFriendlyAuthErrorMessage,
+} from '../../domain/authStatus'
 
 interface GoogleLoginButtonProps {
-  onSuccess?: () => void
-  onError?: (errorMsg: string) => void
+  onGoogleLogin: () => Promise<{ success: boolean; error?: string }>
+  disabled?: boolean
 }
 
-export function GoogleLoginButton({ onSuccess, onError }: GoogleLoginButtonProps) {
+export function GoogleLoginButton({ onGoogleLogin, disabled }: GoogleLoginButtonProps) {
   const [isLoading, setIsLoading] = useState(false)
   const [friendlyError, setFriendlyError] = useState<string | null>(null)
 
   const handleGoogleLogin = async () => {
+    if (disabled || isLoading) return
+
     try {
       setIsLoading(true)
       setFriendlyError(null)
       triggerHaptic(40)
 
-      if (!supabase) {
-        console.info('[GoogleLoginButton] Supabase não configurado — simulando login com Google')
-        onSuccess?.()
-        return
+      const result = await onGoogleLogin()
+      if (!result.success) {
+        setFriendlyError(result.error ?? DEFAULT_GOOGLE_AUTH_ERROR_MESSAGE)
       }
-
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: window.location.origin, // Redireciona de volta para o PWA
-        },
-      })
-
-      if (error) throw error
-      onSuccess?.()
     } catch (error: unknown) {
-      const errorMsg = error instanceof Error ? error.message : String(error)
-      console.error('Erro no login com Google:', errorMsg)
-      const msg = 'Não foi possível conectar com o Google no momento. Tudo bem, você pode tentar com o e-mail ou modo demo! 🌿'
-      setFriendlyError(msg)
-      onError?.(errorMsg)
+      setFriendlyError(getFriendlyAuthErrorMessage(error, 'google'))
     } finally {
       setIsLoading(false)
     }
@@ -48,8 +38,8 @@ export function GoogleLoginButton({ onSuccess, onError }: GoogleLoginButtonProps
       <button
         type="button"
         onClick={handleGoogleLogin}
-        disabled={isLoading}
-        className="w-full py-3 px-4 rounded-xl border border-theme-border bg-theme-surface hover:bg-theme-surface-alt active:scale-[0.98] disabled:opacity-50 text-theme-primary font-bold text-xs transition-all flex items-center justify-center gap-2.5 shadow-sm cursor-pointer"
+        disabled={isLoading || Boolean(disabled)}
+        className="w-full py-3 px-4 rounded-xl border border-theme-border bg-theme-surface hover:bg-theme-surface-alt active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed text-theme-primary font-bold text-xs transition-all flex items-center justify-center gap-2.5 shadow-sm cursor-pointer"
       >
         {isLoading ? (
           <span className="inline-block animate-pulse">Conectando...</span>

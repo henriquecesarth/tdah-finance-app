@@ -7,5 +7,6 @@ dist-types
 .env.*
 !.env.example
 *.tsbuildinfo
+supabase/.temp
 
 

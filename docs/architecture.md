@@ -57,7 +57,7 @@ rede ou parser heurístico no cliente. O relatório mensal invoca
 `monthly-reflection`.
 
 As duas Edge Functions são Deno HTTP, chamam a API Groq com
-`llama-3.1-8b-instant` e retornam JSON ao cliente.
+`openai/gpt-oss-20b` e retornam JSON ao cliente.
 
 ## PWA
 

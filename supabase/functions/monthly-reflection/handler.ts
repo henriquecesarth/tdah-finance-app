@@ -1,6 +1,16 @@
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions'
-const MODEL = 'llama-3.1-8b-instant'
+export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-20b'
+export const GROQ_MODEL =
+  (typeof Deno !== 'undefined' ? Deno.env.get('GROQ_MODEL') : undefined)?.trim()
+  || DEFAULT_GROQ_MODEL
+export const GROQ_REASONING_EFFORT = 'low'
+export const GROQ_MAX_TOKENS = 1024
+export const GROQ_TIMEOUT_MS = 12_000
+
 const SYSTEM_PROMPT = 'Você é um guia financeiro acolhedor para pessoas com TDAH. Com base no resumo mensal fornecido, responda somente com um parágrafo em português brasileiro de exatamente 3 frases. Celebre progresso, proponha no máximo uma sugestão leve e nunca use culpa, julgamento ou alarmismo.'
+
+const SAFE_PROVIDER_CODE_PATTERN = /^[a-z0-9_.:-]{1,64}$/i
+const FORBIDDEN_SECRET_PATTERN = /gsk_|bearer|authorization/i
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -11,6 +21,8 @@ const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' }
 type HandlerDependencies = {
   fetchGroq?: typeof fetch
   getApiKey?: () => string | undefined
+  getModel?: () => string | undefined
+  timeoutMs?: number
 }
 
 function jsonResponse(body: unknown, status: number): Response {
@@ -21,11 +33,34 @@ function errorResponse(status: number, code: string, message: string): Response 
   return jsonResponse({ error: { code, message } }, status)
 }
 
+async function readSafeGroqErrorCode(response: Response): Promise<string | null> {
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch {
+    return null
+  }
+  if (typeof payload !== 'object' || payload === null) return null
+  const errorObj = (payload as { error?: unknown }).error
+  if (typeof errorObj !== 'object' || errorObj === null) return null
+  const rawCode = (errorObj as { code?: unknown }).code
+  if (typeof rawCode !== 'string') return null
+  const trimmed = rawCode.trim()
+  if (!SAFE_PROVIDER_CODE_PATTERN.test(trimmed) || FORBIDDEN_SECRET_PATTERN.test(trimmed)) {
+    return null
+  }
+  return trimmed
+}
+
 export function createMonthlyReflectionHandler(
   dependencies: HandlerDependencies = {},
 ): (request: Request) => Promise<Response> {
   const fetchGroq = dependencies.fetchGroq ?? fetch
   const getApiKey = dependencies.getApiKey ?? (() => Deno.env.get('GROQ_API_KEY'))
+  const getModel = dependencies.getModel ?? (
+    () => (typeof Deno !== 'undefined' ? Deno.env.get('GROQ_MODEL') : undefined)?.trim() || GROQ_MODEL
+  )
+  const timeoutMs = dependencies.timeoutMs ?? GROQ_TIMEOUT_MS
 
   return async (request: Request): Promise<Response> => {
     if (request.method === 'OPTIONS') {
@@ -58,6 +93,8 @@ export function createMonthlyReflectionHandler(
       )
     }
 
+    const model = getModel()?.trim() || DEFAULT_GROQ_MODEL
+
     let providerResponse: Response
     try {
       providerResponse = await fetchGroq(GROQ_API_URL, {
@@ -66,10 +103,12 @@ export function createMonthlyReflectionHandler(
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${apiKey}`,
         },
+        signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify({
-          model: MODEL,
+          model,
+          reasoning_effort: GROQ_REASONING_EFFORT,
           temperature: 0.7,
-          max_tokens: 180,
+          max_tokens: GROQ_MAX_TOKENS,
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
             { role: 'user', content: JSON.stringify(report) },
@@ -85,6 +124,23 @@ export function createMonthlyReflectionHandler(
     }
 
     if (!providerResponse.ok) {
+      const errorCode = await readSafeGroqErrorCode(providerResponse)
+      if (errorCode !== null) {
+        console.error(JSON.stringify({
+          scope: 'monthly-reflection',
+          status: providerResponse.status,
+          errorCode,
+        }))
+      }
+
+      if (providerResponse.status === 429) {
+        return errorResponse(
+          429,
+          'rate_limited',
+          'A reflexão mensal está ocupada agora. Tente novamente em instantes.',
+        )
+      }
+
       return errorResponse(
         502,
         'provider_unavailable',
