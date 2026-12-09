@@ -2,6 +2,8 @@
 // Enums & Unions
 // ─────────────────────────────────────────────────────────────
 
+import type { SpendingSubcategory } from '../domain/spendingSubcategory.ts'
+
 export type BucketCategory = 'survival' | 'future' | 'free' | 'extra_income'
 
 export type CustomBucketKey = 'survival' | 'future' | 'free' | 'tithe' | 'custom'
@@ -30,6 +32,7 @@ export type FinancialEventType =
   | 'bucket_transfer'
   | 'operation_correction'
   | 'operation_reversal'
+  | 'fixed_bill_paid'
 
 // ─────────────────────────────────────────────────────────────
 // Core Entities
@@ -66,6 +69,16 @@ export interface FixedExpense {
   createdAt?: string
 }
 
+export interface FixedExpensePayment {
+  id: string
+  userId: string
+  fixedExpenseId: string
+  monthKey: string
+  amount: number
+  paidAt: string
+  voidedAt?: string | null
+}
+
 export interface FutureContribution {
   id: string
   userId: string
@@ -83,6 +96,7 @@ export interface Transaction {
   description: string
   category: BucketCategory
   type?: TransactionType
+  subcategory?: SpendingSubcategory | null
   createdAt: string // ISO 8601
   voidedAt?: string | null
   voidReason?: 'corrected' | 'reversed' | null
@@ -160,6 +174,8 @@ export interface DailyBudget {
 
 /** Calculation summary produced by financeEngine */
 export interface CalculatedFinancialSummary {
+  baseMonthlyIncome?: number
+  extraIncomeThisMonth?: number
   monthlyIncome: number
   totalFixedExpenses: number
   savingsGoalAmount: number
@@ -186,6 +202,7 @@ export interface ParsedTransaction {
   amount: number
   description: string
   category: BucketCategory
+  subcategory?: SpendingSubcategory | null
   /** True when user expresses desire to buy something — routes to 48h quarantine */
   is_impulse: boolean
   /** Optional duration selected by a decision flow; defaults to 48 hours. */

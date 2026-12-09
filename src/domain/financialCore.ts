@@ -31,6 +31,7 @@ export interface IncomeCalculation {
 }
 
 export interface FinancialCoreInput extends IncomeCalculationInput {
+  extraIncomeCents?: MoneyCents
   survivalExpensesCents?: readonly MoneyCents[]
   futurePercentage?: DecimalInput
   titheEnabled?: boolean
@@ -40,6 +41,8 @@ export interface FinancialCoreInput extends IncomeCalculationInput {
 }
 
 export interface FinancialCoreResult extends IncomeCalculation {
+  baseMonthlyIncomeCents: MoneyCents
+  extraIncomeCents: MoneyCents
   survivalCents: MoneyCents
   futureCents: MoneyCents
   titheCents: MoneyCents
@@ -264,16 +267,18 @@ export function calculateDailyAllowance(
 }
 
 export function calculateFinancialCore(input: FinancialCoreInput): FinancialCoreResult {
-  const income = calculateIncome(input)
+  const baseIncome = calculateIncome(input)
+  const extraIncomeCents = nonNegative(input.extraIncomeCents)
+  const effectiveMonthlyIncomeCents = baseIncome.monthlyIncomeCents + extraIncomeCents
   const survivalCents = sumMoney(input.survivalExpensesCents ?? [])
   const titheCents = input.titheEnabled
-    ? calculatePercentageAmount(income.monthlyIncomeCents, input.tithePercentage, 10)
+    ? calculatePercentageAmount(effectiveMonthlyIncomeCents, input.tithePercentage, 10)
     : ZERO_CENTS
   const futureCents = calculatePercentageAmount(
-    income.monthlyIncomeCents,
+    effectiveMonthlyIncomeCents,
     input.futurePercentage,
   )
-  const rawFreeBudget = income.monthlyIncomeCents
+  const rawFreeBudget = effectiveMonthlyIncomeCents
     - titheCents
     - survivalCents
     - futureCents
@@ -283,7 +288,10 @@ export function calculateFinancialCore(input: FinancialCoreInput): FinancialCore
   const daysRemaining = normalizeDays(input.daysRemaining)
 
   return {
-    ...income,
+    ...baseIncome,
+    baseMonthlyIncomeCents: baseIncome.monthlyIncomeCents,
+    extraIncomeCents,
+    monthlyIncomeCents: effectiveMonthlyIncomeCents,
     survivalCents,
     futureCents,
     titheCents,

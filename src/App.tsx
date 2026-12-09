@@ -20,7 +20,11 @@ import { BreathingRoomCard } from './components/BreathingRoomCard'
 import { FutureBucketScreen } from './components/future/FutureBucketScreen'
 import { ZeroGuiltAdjustModal } from './components/budget/ZeroGuiltAdjustModal'
 import { AddIncomeModal } from './components/AddIncomeModal'
-import { DollarSign, Sparkles, X, AlertCircle } from 'lucide-react'
+import { MonthOverviewCard } from './components/MonthOverviewCard'
+import { QuickActionsBar } from './components/QuickActionsBar'
+import { QuickManualEntryModal } from './components/QuickManualEntryModal'
+import { BucketDetailModal } from './components/buckets/BucketDetailModal'
+import { Sparkles, X, AlertCircle } from 'lucide-react'
 import {
   SkeletonThermometer,
   SkeletonQuarantine,
@@ -69,7 +73,7 @@ function MainAppContent() {
   const isOnline = useOnlineStatus()
 
   // ── Home data (real from Supabase or mock fallback) ───────────────
-  const { data, isLoading, refetch } = useHomeData()
+  const { data, isLoading, refetch, toggleFixedExpensePayment } = useHomeData()
 
   // ── Theme management hook ─────────────────────────
   const { theme, setTheme } = useTheme(data?.profile?.theme)
@@ -87,10 +91,14 @@ function MainAppContent() {
     EMPTY_QUEUE_SUMMARY,
   )
   const [isAddIncomeModalOpen, setIsAddIncomeModalOpen] = useState(false)
+  const [isManualEntryOpen, setIsManualEntryOpen] = useState(false)
+  const [isSimulateOpen, setIsSimulateOpen] = useState(false)
+  const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null)
 
   // ── Month Rollover Modal states ───────────────────
   const [isRolloverModalOpen, setIsRolloverModalOpen] = useState(false)
   const [isMonthlyReportOpen, setIsMonthlyReportOpen] = useState(false)
+  const [reportMonthKey, setReportMonthKey] = useState<string | undefined>(undefined)
   const [purchaseDecision, setPurchaseDecision] = useState<ParsedTransaction | null>(null)
   const [rolloverLeftover, setRolloverLeftover] = useState(0)
   const [rolloverMonthLabel, setRolloverMonthLabel] = useState('')
@@ -163,6 +171,7 @@ function MainAppContent() {
     if (data?.profile && !isLoading) {
       checkAndProcessMonthRollover(data.profile).then((res) => {
         if (res.isNewMonth) {
+          setReportMonthKey(undefined)
           setIsMonthlyReportOpen(true)
         }
         if (res.isNewMonth && res.previousLeftover > 0) {
@@ -261,18 +270,10 @@ function MainAppContent() {
 
   function handleBucketClick(bucketId: string) {
     if (bucketId === 'future') {
-      const futureBucket = data?.buckets.find((bucket) => bucket.id === 'future')
-      if (futureBucket && futureBucket.limit <= 0) {
-        setActiveTab('settings')
-        return
-      }
       setIsFutureBucketOpen(true)
       return
     }
-    const clickedBucket = data?.buckets.find((bucket) => bucket.id === bucketId)
-    if (clickedBucket && clickedBucket.limit <= 0) {
-      setActiveTab('settings')
-    }
+    setSelectedBucketId(bucketId)
   }
 
   function handleQuarantineView() {
@@ -339,7 +340,12 @@ function MainAppContent() {
 
         <main className="pb-app-shell">
           {isFutureBucketOpen ? (
-            <FutureBucketScreen profile={data?.profile ?? null} onBack={() => setIsFutureBucketOpen(false)} onUpdated={refetch} />
+            <FutureBucketScreen
+              profile={data?.profile ?? null}
+              futureProjections={data?.panorama.whatYouWillHave.futureProjections}
+              onBack={() => setIsFutureBucketOpen(false)}
+              onUpdated={refetch}
+            />
           ) : isLoading ? (
             /* Loading state */
             <>
@@ -350,24 +356,46 @@ function MainAppContent() {
           ) : activeTab === 'home' ? (
             /* Home Tab */
             <>
-              <BreathingRoomCard {...breathingDays} onSetupFixedExpenses={handleSettingsClick} />
+              {data?.panorama && (
+                <MonthOverviewCard
+                  panorama={data.panorama}
+                  onOpenFuture={() => setIsFutureBucketOpen(true)}
+                  onOpenExtract={() => setActiveTab('history')}
+                />
+              )}
+
+              <BreathingRoomCard
+                {...breathingDays}
+                paidBillsCount={data?.panorama.whatYouWillHave.paidBillsCount}
+                totalBillsCount={data?.panorama.whatYouWillHave.totalBillsCount}
+                paidFixedBills={data?.panorama.whatYouWillHave.paidFixedBills}
+                pendingFixedBills={data?.panorama.whatYouWillHave.pendingFixedBills}
+                nextPendingBill={data?.panorama.whatYouWillHave.nextPendingBill}
+                onPayNextBill={
+                  data?.panorama.whatYouWillHave.nextPendingBill
+                    ? async () => {
+                        const bill = data.panorama.whatYouWillHave.nextPendingBill
+                        if (bill) {
+                          await toggleFixedExpensePayment(bill.id, true)
+                        }
+                      }
+                    : undefined
+                }
+                onViewAllBills={() => setSelectedBucketId('survival')}
+                onSetupFixedExpenses={handleSettingsClick}
+              />
+
               <ThermometerCard
                 budget={data?.dailyBudget ?? { total: 200, spent: 0, available: 200 }}
                 onOpenAdjustModal={() => setIsAdjustModalOpen(true)}
               />
 
-              {/* Quick shortcut: + Entrou R$ */}
-              <div className="px-5 mt-3 flex justify-end">
-                <button
-                  type="button"
-                  id="btn-add-income-shortcut"
-                  onClick={() => setIsAddIncomeModalOpen(true)}
-                  className="py-2.5 px-4 rounded-2xl bg-theme-sage-light border border-theme-sage/40 text-theme-sage-text font-bold text-xs hover:opacity-90 active:scale-95 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-                >
-                  <DollarSign size={15} />
-                  <span>+ Entrou R$</span>
-                </button>
-              </div>
+              <QuickActionsBar
+                onVoicePress={handleVoicePress}
+                onManualPress={() => setIsManualEntryOpen(true)}
+                onAddIncomePress={() => setIsAddIncomeModalOpen(true)}
+                onSimulatePress={() => setIsSimulateOpen(true)}
+              />
 
               <QuarantineCard
                 items={data?.impulseItems ?? []}
@@ -380,12 +408,23 @@ function MainAppContent() {
               />
             </>
           ) : activeTab === 'history' ? (
-            /* History Tab */
+            /* History / Extrato Tab */
             <TransactionHistory
               transactions={data?.recentTransactions ?? []}
+              monthTransactions={data?.monthTransactions ?? []}
+              currentMonthKey={data?.currentMonthKey}
+              panorama={data?.panorama ?? null}
               profile={data?.profile ?? null}
+              fixedExpenses={data?.fixedExpenses ?? []}
+              fixedExpensePayments={data?.fixedExpensePayments ?? []}
+              futureContributions={data?.futureContributions ?? []}
+              impulseItems={data?.impulseItems ?? []}
               onTransactionUpdated={refetch}
-              onViewMonthlyReport={() => setIsMonthlyReportOpen(true)}
+              onToggleBillPayment={toggleFixedExpensePayment}
+              onViewMonthlyReport={(monthKey) => {
+                setReportMonthKey(monthKey)
+                setIsMonthlyReportOpen(true)
+              }}
             />
           ) : activeTab === 'quarantine' ? (
             /* Quarantine Tab */
@@ -496,10 +535,31 @@ function MainAppContent() {
       />
 
       <PurchaseDecisionModal
+        isOpen={isSimulateOpen}
         decision={purchaseDecision}
         currentDailyAllowance={data?.dailyBudget.available ?? 0}
         daysLeftInMonth={data?.dailyBudget.daysRemainingInMonth ?? 1}
-        onClose={() => setPurchaseDecision(null)}
+        onClose={() => {
+          setPurchaseDecision(null)
+          setIsSimulateOpen(false)
+        }}
+        onConfirmPurchase={handleTransactionSaved}
+        onPutInQuarantine={handleTransactionSaved}
+      />
+
+      <QuickManualEntryModal
+        isOpen={isManualEntryOpen}
+        onClose={() => setIsManualEntryOpen(false)}
+        onSaveTransaction={handleTransactionSaved}
+      />
+
+      <BucketDetailModal
+        bucket={data?.buckets.find((b) => b.id === selectedBucketId) ?? null}
+        panorama={data?.panorama ?? null}
+        monthTransactions={data?.monthTransactions ?? []}
+        onClose={() => setSelectedBucketId(null)}
+        onToggleBillPayment={(id, shouldPay) => toggleFixedExpensePayment(id, shouldPay)}
+        onOpenSettings={() => setActiveTab('settings')}
       />
 
       {/* Quick Impulse Quarantine Modal (from Home Quick View) */}
@@ -531,7 +591,11 @@ function MainAppContent() {
       <MonthlyReportModal
         isOpen={isMonthlyReportOpen}
         profile={data?.profile ?? null}
-        onClose={() => setIsMonthlyReportOpen(false)}
+        monthKey={reportMonthKey}
+        onClose={() => {
+          setIsMonthlyReportOpen(false)
+          setReportMonthKey(undefined)
+        }}
       />
 
       {/* Zero-Guilt Budget Re-Adjustment Modal */}

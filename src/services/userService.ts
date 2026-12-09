@@ -9,6 +9,12 @@ function clearLocalAppCache() {
 export async function resetUserData(userId: string): Promise<{ success: boolean; error?: string }> {
   if (!userId) return { success: false, error: 'Usuário não identificado.' }
   if (supabase) {
+    const { error: paymentDeleteError } = await supabase
+      .from('fixed_expense_payments')
+      .delete()
+      .eq('user_id', userId)
+    if (paymentDeleteError) return { success: false, error: paymentDeleteError.message }
+
     const deletions = await Promise.all([
       supabase.from('transactions').delete().eq('user_id', userId),
       supabase.from('impulse_items').delete().eq('user_id', userId),

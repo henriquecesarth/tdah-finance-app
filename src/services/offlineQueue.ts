@@ -1,4 +1,8 @@
 import { createIdempotencyKey } from './idempotency.ts'
+import {
+  isSpendingSubcategory,
+  type SpendingSubcategory,
+} from '../domain/spendingSubcategory.ts'
 
 export type OfflineFinancialCommandType =
   | 'log_transaction'
@@ -13,6 +17,7 @@ export interface LogTransactionCommandPayload {
   readonly category: 'survival' | 'future' | 'free' | 'extra_income'
   readonly type: 'expense' | 'income'
   readonly contribution_type: 'monthly_quota' | 'adhoc_deposit' | 'month_end_savings'
+  readonly subcategory?: SpendingSubcategory
 }
 
 export interface ImpulseQuarantineCommandPayload {
@@ -212,12 +217,26 @@ function normalizePayload(
     )
   }
 
+  if (
+    transaction.subcategory !== undefined
+    && !isSpendingSubcategory(transaction.subcategory)
+  ) {
+    throw new OfflineCommandExecutionError(
+      'validation',
+      'Subcategoria inválida.',
+      'invalid_subcategory',
+    )
+  }
+
   return {
     amount,
     description,
     category: transaction.category,
     type: transaction.type,
     contribution_type: transaction.contribution_type,
+    ...(transaction.subcategory !== undefined
+      ? { subcategory: transaction.subcategory }
+      : {}),
   }
 }
 

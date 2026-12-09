@@ -8,6 +8,7 @@
  */
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { SpendingSubcategory } from '../domain/spendingSubcategory'
 
 export type Json =
   | string
@@ -131,6 +132,36 @@ export interface Database {
         }
         Relationships: []
       }
+      fixed_expense_payments: {
+        Row: {
+          id: string
+          user_id: string
+          fixed_expense_id: string
+          month_key: string
+          amount: number
+          paid_at: string
+          voided_at: string | null
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          fixed_expense_id: string
+          month_key: string
+          amount: number
+          paid_at?: string
+          voided_at?: string | null
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          fixed_expense_id?: string
+          month_key?: string
+          amount?: number
+          paid_at?: string
+          voided_at?: string | null
+        }
+        Relationships: []
+      }
       transactions: {
         Row: {
           id:          string
@@ -139,6 +170,7 @@ export interface Database {
           description: string
           category:    'survival' | 'future' | 'free' | 'extra_income'
           type?:       'expense' | 'income'
+          subcategory?: SpendingSubcategory | null
           created_at:  string
           voided_at?: string | null
           void_reason?: 'corrected' | 'reversed' | null
@@ -151,6 +183,7 @@ export interface Database {
           description: string
           category:    'survival' | 'future' | 'free' | 'extra_income'
           type?:       'expense' | 'income'
+          subcategory?: SpendingSubcategory | null
           created_at?:  string
           voided_at?: string | null
           void_reason?: 'corrected' | 'reversed' | null
@@ -163,6 +196,7 @@ export interface Database {
           description?: string
           category?:    'survival' | 'future' | 'free' | 'extra_income'
           type?:       'expense' | 'income'
+          subcategory?: SpendingSubcategory | null
           created_at?:  string
           voided_at?: string | null
           void_reason?: 'corrected' | 'reversed' | null
@@ -174,7 +208,7 @@ export interface Database {
         Row: {
           id: string
           user_id: string
-          event_type: 'income_created' | 'expense_created' | 'future_contribution' | 'future_withdrawal' | 'quarantine_status_changed' | 'subscription_savings' | 'bucket_transfer' | 'operation_correction' | 'operation_reversal'
+          event_type: 'income_created' | 'expense_created' | 'future_contribution' | 'future_withdrawal' | 'quarantine_status_changed' | 'subscription_savings' | 'bucket_transfer' | 'operation_correction' | 'operation_reversal' | 'fixed_bill_paid'
           amount: number
           currency: string
           source_entity_type: string | null
@@ -189,7 +223,7 @@ export interface Database {
         Insert: {
           id?: string
           user_id: string
-          event_type: 'income_created' | 'expense_created' | 'future_contribution' | 'future_withdrawal' | 'quarantine_status_changed' | 'subscription_savings' | 'bucket_transfer' | 'operation_correction' | 'operation_reversal'
+          event_type: 'income_created' | 'expense_created' | 'future_contribution' | 'future_withdrawal' | 'quarantine_status_changed' | 'subscription_savings' | 'bucket_transfer' | 'operation_correction' | 'operation_reversal' | 'fixed_bill_paid'
           amount: number
           currency?: string
           source_entity_type?: string | null

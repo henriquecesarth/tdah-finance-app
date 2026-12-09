@@ -1,6 +1,11 @@
 import type { UserProfile } from '../types/finance'
-import { updateUserProfile } from './financeService'
+import {
+  fetchFixedExpenses,
+  fetchTransactionsByMonth,
+  updateUserProfile,
+} from './financeService'
 import { calculateFinancialSummary } from './financeEngine'
+import { fromCents, sumMoney, toCents } from '../domain/financialCore'
 
 export interface MonthRolloverResult {
   isNewMonth: boolean
@@ -41,14 +46,31 @@ export async function checkAndProcessMonthRollover(
     return { isNewMonth: false, previousLeftover: 0, previousMonthLabel: '' }
   }
 
-  // 3. New month detected! Calculate previous month's summary
+  // 3. New month detected! Calculate previous month's real leftover
+  const [fixedExpenses, previousTransactions] = await Promise.all([
+    fetchFixedExpenses(),
+    fetchTransactionsByMonth(profile.lastActiveMonth),
+  ])
+
+  const freeSpentCents = sumMoney(
+    previousTransactions
+      .filter((txn) => !txn.voidedAt && txn.type !== 'income' && txn.category === 'free')
+      .map((txn) => toCents(txn.amount)),
+  )
+  const extraIncomeCents = sumMoney(
+    previousTransactions
+      .filter((txn) => !txn.voidedAt && (txn.type === 'income' || txn.category === 'extra_income'))
+      .map((txn) => toCents(txn.amount)),
+  )
+
   const summary = calculateFinancialSummary({
     profile,
-    fixedExpenses: [],
-    freeCategorySpentThisMonth: 0, // Estimating leftover from base free budget
+    fixedExpenses,
+    freeCategorySpentThisMonth: fromCents(freeSpentCents),
+    extraIncomeThisMonth: fromCents(extraIncomeCents),
   })
 
-  const previousLeftover = Math.max(summary.monthlyFreeBudget, 0)
+  const previousLeftover = Math.max(summary.monthlyFreeRemaining, 0)
   const previousMonthLabel = getPreviousMonthName()
 
   // Update profile with current month

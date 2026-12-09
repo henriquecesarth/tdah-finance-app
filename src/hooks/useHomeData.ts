@@ -1,21 +1,29 @@
 /**
  * useHomeData.ts — Home Screen Data Hook
  *
- * Fetches profile, fixed expenses, transactions, and impulse items.
- * Uses financeEngine to derive the financial summary and real bucket limits.
- *
- * Exposes `refetch` for instant UI updates.
+ * Fetches profile, fixed expenses, monthly bill payments, transactions, and impulse items.
+ * Uses financeEngine and financialPanorama to derive the financial summary,
+ * real bucket limits, and full "what you have / how you spent / what you will have" metrics.
  */
 
 import { useState, useEffect, useCallback } from 'react'
 import {
   fetchCalculatedSummary,
   fetchTransactions,
+  fetchTransactionsByMonth,
   fetchImpulseItems,
   fetchCustomBuckets,
   fetchFutureContributions,
+  fetchFixedExpensePayments,
+  markFixedExpensePaid,
+  unmarkFixedExpensePaid,
 } from '../services/financeService'
 import { calculateMonthlyFutureSavedCents } from '../domain/bucketProgress'
+import {
+  calculateMonthlyPanorama,
+  formatMonthKey,
+  type MonthlyPanorama,
+} from '../domain/financialPanorama'
 import type {
   Bucket,
   DailyBudget,
@@ -23,6 +31,8 @@ import type {
   Transaction,
   UserProfile,
   FixedExpense,
+  FixedExpensePayment,
+  FutureContribution,
   CalculatedFinancialSummary,
   CustomBucket,
 } from '../types/finance'
@@ -64,22 +74,32 @@ const BUCKET_METADATA: Record<string, Omit<Bucket, 'id' | 'spent' | 'limit'>> = 
 // ─────────────────────────────────────────────────────────────
 
 export interface HomeData {
-  profile:            UserProfile
-  fixedExpenses:      FixedExpense[]
-  summary:            CalculatedFinancialSummary
-  dailyBudget:        DailyBudget
-  buckets:            Bucket[]
-  recentTransactions: Transaction[]
-  impulseItems:       ImpulseItem[]
-  customBuckets:      CustomBucket[]
-  needsOnboarding:    boolean
+  profile:              UserProfile
+  fixedExpenses:        FixedExpense[]
+  fixedExpensePayments: FixedExpensePayment[]
+  summary:              CalculatedFinancialSummary
+  dailyBudget:          DailyBudget
+  buckets:              Bucket[]
+  recentTransactions:   Transaction[]
+  monthTransactions:    Transaction[]
+  futureContributions:  FutureContribution[]
+  impulseItems:         ImpulseItem[]
+  customBuckets:        CustomBucket[]
+  currentMonthKey:      string
+  panorama:             MonthlyPanorama
+  needsOnboarding:      boolean
 }
 
 export interface UseHomeDataResult {
-  data:      HomeData | null
-  isLoading: boolean
-  error:     string | null
-  refetch:   () => Promise<void>
+  data:                       HomeData | null
+  isLoading:                  boolean
+  error:                      string | null
+  refetch:                    () => Promise<void>
+  toggleFixedExpensePayment:  (
+    expenseId: string,
+    shouldPay: boolean,
+    monthKey?: string,
+  ) => Promise<{ success: boolean; error?: string }>
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -96,40 +116,54 @@ export function useHomeData(): UseHomeDataResult {
     setError(null)
 
     try {
-      // Parallel fetch for optimal performance
+      const currentMonthKey = formatMonthKey()
+
       const [
         { summary, profile, fixedExpenses, monthlySpending, dailyBudget: fetchedDailyBudget },
         recentTransactions,
+        monthTransactions,
+        fixedExpensePayments,
         impulseItems,
         customBuckets,
         futureContributions,
       ] = await Promise.all([
         fetchCalculatedSummary(),
         fetchTransactions(),
+        fetchTransactionsByMonth(currentMonthKey),
+        fetchFixedExpensePayments(currentMonthKey),
         fetchImpulseItems(),
         fetchCustomBuckets(),
         fetchFutureContributions(),
       ])
 
-      // Determine onboarding status
       const needsOnboarding = !profile || !profile.onboardingCompleted
 
-      // ── Build dynamic Buckets derived from calculation engine ─────
-      // Sobrevivência (Contas Fixas)
+      const panorama = calculateMonthlyPanorama({
+        profile,
+        fixedExpenses,
+        fixedExpensePayments,
+        monthTransactions,
+        allFutureContributions: futureContributions,
+        pendingImpulseItems: impulseItems,
+        monthKey: currentMonthKey,
+      })
+
       const survivalLimit = summary.totalFixedExpenses
       const survivalSpent = monthlySpending.survival
 
-      // Futuro (Meta de Reserva — para acúmulo, `spent` armazena o valor guardado no mês)
       const futureLimit = summary.savingsGoalAmount
       const futureSaved = fromCents(
         calculateMonthlyFutureSavedCents(futureContributions, toCents(monthlySpending.future)),
       )
 
-      // Livre (Renda Livre Mensal)
       const freeLimit = summary.monthlyFreeBudget
       const freeSpent = monthlySpending.free
 
-      const customByKey = new Map(customBuckets.filter((bucket) => bucket.keyName !== 'custom').map((bucket) => [bucket.keyName, bucket]))
+      const customByKey = new Map(
+        customBuckets
+          .filter((bucket) => bucket.keyName !== 'custom')
+          .map((bucket) => [bucket.keyName, bucket]),
+      )
       const display = (key: 'survival' | 'future' | 'free' | 'tithe') => ({
         ...BUCKET_METADATA[key],
         label: customByKey.get(key)?.name ?? BUCKET_METADATA[key].label,
@@ -155,16 +189,26 @@ export function useHomeData(): UseHomeDataResult {
           spent: freeSpent,
         },
         ...(profile.enableTithe ? [{
-          id: 'tithe', ...display('tithe'), limit: summary.titheAmount, spent: 0,
-        }] : []),
-        ...customBuckets.filter((bucket) => bucket.keyName === 'custom').map((bucket): Bucket => ({
-          id: bucket.id, label: bucket.name, emoji: bucket.icon, colorClass: 'sage', progressColorClass: 'fill-sage', iconName: 'Heart',
-          limit: fromCents(calculatePercentageAmount(
-            toCents(summary.monthlyIncome),
-            bucket.targetPercentage,
-          )),
+          id: 'tithe',
+          ...display('tithe'),
+          limit: summary.titheAmount,
           spent: 0,
-        })),
+        }] : []),
+        ...customBuckets
+          .filter((bucket) => bucket.keyName === 'custom')
+          .map((bucket): Bucket => ({
+            id: bucket.id,
+            label: bucket.name,
+            emoji: bucket.icon,
+            colorClass: 'sage',
+            progressColorClass: 'fill-sage',
+            iconName: 'Heart',
+            limit: fromCents(calculatePercentageAmount(
+              toCents(summary.monthlyIncome),
+              bucket.targetPercentage,
+            )),
+            spent: 0,
+          })),
       ]
 
       const dailyBudget: DailyBudget = {
@@ -178,12 +222,17 @@ export function useHomeData(): UseHomeDataResult {
       setData({
         profile,
         fixedExpenses,
+        fixedExpensePayments,
         summary,
         dailyBudget,
         buckets,
         recentTransactions,
+        monthTransactions,
+        futureContributions,
         impulseItems,
         customBuckets,
+        currentMonthKey,
+        panorama,
         needsOnboarding,
       })
     } catch (err) {
@@ -198,5 +247,26 @@ export function useHomeData(): UseHomeDataResult {
     void fetchData()
   }, [fetchData])
 
-  return { data, isLoading, error, refetch: fetchData }
+  const toggleFixedExpensePayment = useCallback(async (
+    expenseId: string,
+    shouldPay: boolean,
+    monthKey?: string,
+  ) => {
+    const targetMonth = monthKey ?? formatMonthKey()
+    const res = shouldPay
+      ? await markFixedExpensePaid(expenseId, targetMonth)
+      : await unmarkFixedExpensePaid(expenseId, targetMonth)
+    if (res.success) {
+      await fetchData()
+    }
+    return res
+  }, [fetchData])
+
+  return {
+    data,
+    isLoading,
+    error,
+    refetch: fetchData,
+    toggleFixedExpensePayment,
+  }
 }

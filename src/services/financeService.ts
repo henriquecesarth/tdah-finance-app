@@ -10,6 +10,7 @@ import type {
   BucketCategory,
   DailyBudget,
   FixedExpense,
+  FixedExpensePayment,
   ImpulseItem,
   IncomeType,
   ParsedTransaction,
@@ -35,6 +36,8 @@ import type {
   OfflineFinancialCommandType,
 } from './offlineQueue'
 import { fromCents, toCents } from '../domain/financialCore'
+import { isSpendingSubcategory, type SpendingSubcategory } from '../domain/spendingSubcategory'
+import { getMonthRange } from '../domain/financialPanorama'
 import { withStructuredOperationLog } from './structuredLogger'
 
 // ─────────────────────────────────────────────────────────────
@@ -43,6 +46,7 @@ import { withStructuredOperationLog } from './structuredLogger'
 
 const LOCAL_PROFILE_KEY = 'tdah_local_profile'
 const LOCAL_FIXED_EXPENSES_KEY = 'tdah_local_fixed_expenses'
+const LOCAL_FIXED_EXPENSE_PAYMENTS_KEY = 'tdah_local_fixed_expense_payments'
 const LOCAL_TRANSACTIONS_KEY = 'tdah_local_transactions'
 const LOCAL_IMPULSE_ITEMS_KEY = 'tdah_local_impulse_items'
 const LOCAL_CUSTOM_BUCKETS_KEY = 'tdah_local_custom_buckets'
@@ -61,6 +65,8 @@ type PersistentFinancialCommand =
   | 'bucket_transfer'
   | 'correct_transaction'
   | 'reverse_transaction'
+  | 'pay_fixed_expense'
+  | 'unpay_fixed_expense'
 
 interface LocalCommandReceipt<T = unknown> {
   userId: string
@@ -818,6 +824,7 @@ export async function fetchCalculatedSummary(): Promise<{
     profile: activeProfile,
     fixedExpenses,
     freeCategorySpentThisMonth: monthlySpending.free ?? 0,
+    extraIncomeThisMonth: monthlySpending.extra_income ?? 0,
   })
 
   const dailyBudget = await fetchDailyBudget(summary)
@@ -936,7 +943,7 @@ export async function fetchTransactions(): Promise<Transaction[]> {
 
   const { data, error } = await supabase
     .from('transactions')
-    .select('id, user_id, amount, description, category, type, created_at, voided_at, void_reason, replacement_transaction_id')
+    .select('id, user_id, amount, description, category, type, subcategory, created_at, voided_at, void_reason, replacement_transaction_id')
     .eq('user_id', userId)
     .is('voided_at', null)
     .order('created_at', { ascending: false })
@@ -953,6 +960,51 @@ export async function fetchTransactions(): Promise<Transaction[]> {
     description: row.description,
     category:    row.category as BucketCategory,
     type:        (row.type as TransactionType | undefined) ?? (row.category === 'extra_income' ? 'income' : 'expense'),
+    subcategory: row.subcategory ?? null,
+    createdAt:   row.created_at,
+    voidedAt: row.voided_at,
+    voidReason: row.void_reason,
+    replacementTransactionId: row.replacement_transaction_id,
+  }))
+}
+
+export async function fetchTransactionsByMonth(monthKey: string): Promise<Transaction[]> {
+  const userId = await getActiveUserId()
+  const { startIso, endIso } = getMonthRange(monthKey)
+
+  if (!supabase) {
+    const startMs = new Date(startIso).getTime()
+    const endMs = new Date(endIso).getTime()
+    return readLocal<Transaction>(LOCAL_TRANSACTIONS_KEY)
+      .filter((transaction) => {
+        if (transaction.userId !== userId || transaction.voidedAt) return false
+        const time = new Date(transaction.createdAt).getTime()
+        return time >= startMs && time < endMs
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  }
+
+  const { data, error } = await supabase
+    .from('transactions')
+    .select('id, user_id, amount, description, category, type, subcategory, created_at, voided_at, void_reason, replacement_transaction_id')
+    .eq('user_id', userId)
+    .is('voided_at', null)
+    .gte('created_at', startIso)
+    .lt('created_at', endIso)
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    return []
+  }
+
+  return (data ?? []).map((row) => ({
+    id:          row.id,
+    userId:      row.user_id,
+    amount:      Number(row.amount),
+    description: row.description,
+    category:    row.category as BucketCategory,
+    type:        (row.type as TransactionType | undefined) ?? (row.category === 'extra_income' ? 'income' : 'expense'),
+    subcategory: row.subcategory ?? null,
     createdAt:   row.created_at,
     voidedAt: row.voided_at,
     voidReason: row.void_reason,
@@ -1181,18 +1233,28 @@ export async function fetchFinancialEvents(): Promise<FinancialEvent[]> {
 
 export async function updateTransaction(
   id: string,
-  updates: { amount: number; description: string; category: BucketCategory; type?: TransactionType },
+  updates: {
+    amount: number
+    description: string
+    category: BucketCategory
+    type?: TransactionType
+    subcategory?: SpendingSubcategory | null
+  },
   idempotencyKey?: string,
 ): Promise<{ success: boolean; error?: string }> {
   const userId = await getActiveUserId()
   const commandKey = resolveIdempotencyKey(idempotencyKey)
   const type = updates.type ?? (updates.category === 'extra_income' ? 'income' : 'expense')
+  const validSubcategory = isSpendingSubcategory(updates.subcategory)
+    ? updates.subcategory
+    : undefined
   const payload = {
     transaction_id: id,
     amount: updates.amount,
     description: updates.description.trim(),
     category: updates.category,
     type,
+    ...(validSubcategory ? { subcategory: validSubcategory } : {}),
   }
 
   if (!supabase) {
@@ -1216,6 +1278,7 @@ export async function updateTransaction(
           description: updates.description.trim(),
           category: updates.category,
           type,
+          subcategory: validSubcategory ?? original.subcategory ?? null,
           createdAt: occurredAt,
         }
         writeLocal(LOCAL_TRANSACTIONS_KEY, [
@@ -1230,21 +1293,6 @@ export async function updateTransaction(
           replacement,
         ])
 
-        const originalIncome = original.type === 'income' ? original.amount : 0
-        const replacementIncome = type === 'income' ? updates.amount : 0
-        if (originalIncome !== replacementIncome) {
-          const profile = readLocalProfile(userId)
-          writeLocalProfile(mergeProfile(profile, userId, {
-            monthlyIncome: Math.max(
-              0,
-              fromCents(
-                toCents(profile?.monthlyIncome ?? 0)
-                - toCents(originalIncome)
-                + toCents(replacementIncome),
-              ),
-            ),
-          }))
-        }
         if (original.type !== 'income' && original.category === 'future') {
           writeLocal(LOCAL_FUTURE_CONTRIBUTIONS_KEY, [
             ...readLocal<FutureContribution>(LOCAL_FUTURE_CONTRIBUTIONS_KEY),
@@ -1280,7 +1328,11 @@ export async function updateTransaction(
           destinationEntityType: 'transaction',
           destinationEntityId: replacementId,
           requestId: commandKey,
-          metadata: { category: updates.category, transactionType: type },
+          metadata: {
+            category: updates.category,
+            transactionType: type,
+            ...(validSubcategory ? { subcategory: validSubcategory } : {}),
+          },
         })
         appendLocalFinancialEvent({
           userId,
@@ -1348,17 +1400,7 @@ export async function deleteTransaction(
             ? { ...transaction, voidedAt: occurredAt, voidReason: 'reversed' as const }
             : transaction
         )))
-        if (original.type === 'income') {
-          const profile = readLocalProfile(userId)
-          writeLocalProfile(mergeProfile(profile, userId, {
-            monthlyIncome: Math.max(
-              0,
-              fromCents(
-                toCents(profile?.monthlyIncome ?? 0) - toCents(original.amount),
-              ),
-            ),
-          }))
-        } else if (original.category === 'future') {
+        if (original.type !== 'income' && original.category === 'future') {
           writeLocal(LOCAL_FUTURE_CONTRIBUTIONS_KEY, [
             ...readLocal<FutureContribution>(LOCAL_FUTURE_CONTRIBUTIONS_KEY),
             {
@@ -1547,6 +1589,9 @@ export async function addTransaction(
   const commandType: OfflineFinancialCommandType = shouldQuarantine
     ? 'impulse_quarantine'
     : 'log_transaction'
+  const validSubcategory = isSpendingSubcategory(parsed.subcategory)
+    ? parsed.subcategory
+    : undefined
   const payload: OfflineFinancialCommandPayload = shouldQuarantine
     ? {
         amount: normalizedAmount,
@@ -1559,6 +1604,7 @@ export async function addTransaction(
         category: finalCategory,
         type: finalType,
         contribution_type: contributionType,
+        ...(validSubcategory ? { subcategory: validSubcategory } : {}),
       }
   const userId = await getActiveUserId()
 
@@ -1593,6 +1639,7 @@ export async function addTransaction(
             description,
             category: finalCategory,
             type: finalType,
+            subcategory: validSubcategory ?? null,
             createdAt,
           },
         ])
@@ -1605,16 +1652,13 @@ export async function addTransaction(
           destinationEntityType: 'transaction',
           destinationEntityId: transactionId,
           requestId: idempotencyKey,
-          metadata: { category: finalCategory, transactionType: finalType },
+          metadata: {
+            category: finalCategory,
+            transactionType: finalType,
+            ...(validSubcategory ? { subcategory: validSubcategory } : {}),
+          },
         })
-        if (isIncome) {
-          const profile = readLocalProfile(userId)
-          writeLocalProfile(mergeProfile(profile, userId, {
-            monthlyIncome: fromCents(
-              toCents(profile?.monthlyIncome ?? 0) + toCents(normalizedAmount),
-            ),
-          }))
-        } else if (finalCategory === 'future') {
+        if (!isIncome && finalCategory === 'future') {
           const contributionId = createLocalId()
           writeLocal(LOCAL_FUTURE_CONTRIBUTIONS_KEY, [
             ...readLocal<FutureContribution>(LOCAL_FUTURE_CONTRIBUTIONS_KEY),
@@ -1849,4 +1893,209 @@ export async function buyImpulseItem(
   }
 
   return { success: true }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Fixed Expense Monthly Payments (1-Tap Checklist)
+// ─────────────────────────────────────────────────────────────
+
+export async function fetchFixedExpensePayments(
+  monthKey: string,
+): Promise<FixedExpensePayment[]> {
+  const userId = await getActiveUserId()
+  if (!supabase) {
+    return readLocal<FixedExpensePayment>(LOCAL_FIXED_EXPENSE_PAYMENTS_KEY)
+      .filter((item) => item.userId === userId && item.monthKey === monthKey && !item.voidedAt)
+  }
+
+  const { data, error } = await supabase
+    .from('fixed_expense_payments')
+    .select('id, user_id, fixed_expense_id, month_key, amount, paid_at, voided_at')
+    .eq('user_id', userId)
+    .eq('month_key', monthKey)
+    .is('voided_at', null)
+
+  if (error) return []
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    userId: row.user_id,
+    fixedExpenseId: row.fixed_expense_id,
+    monthKey: row.month_key,
+    amount: Number(row.amount),
+    paidAt: row.paid_at,
+    voidedAt: row.voided_at,
+  }))
+}
+
+export async function markFixedExpensePaid(
+  expenseId: string,
+  monthKey: string,
+  idempotencyKey?: string,
+): Promise<{ success: boolean; error?: string }> {
+  const userId = await getActiveUserId()
+  const commandKey = resolveIdempotencyKey(idempotencyKey)
+  const payload = { expense_id: expenseId, month_key: monthKey }
+
+  if (!supabase) {
+    try {
+      return await executeLocalFinancialCommand(userId, commandKey, 'pay_fixed_expense', payload, () => {
+        const expenses = readLocal<FixedExpense>(LOCAL_FIXED_EXPENSES_KEY)
+        const expense = expenses.find(
+          (item) => item.id === expenseId && item.userId === userId && !item.archived,
+        )
+        if (!expense) {
+          throw new Error('Conta fixa não encontrada.')
+        }
+        const payments = readLocal<FixedExpensePayment>(LOCAL_FIXED_EXPENSE_PAYMENTS_KEY)
+        const alreadyPaid = payments.find(
+          (item) =>
+            item.userId === userId
+            && item.fixedExpenseId === expenseId
+            && item.monthKey === monthKey
+            && !item.voidedAt,
+        )
+        if (alreadyPaid) {
+          throw new Error('Conta já está marcada como paga neste mês.')
+        }
+        const paymentId = createLocalId()
+        const paidAt = new Date().toISOString()
+        writeLocal(LOCAL_FIXED_EXPENSE_PAYMENTS_KEY, [
+          ...payments,
+          {
+            id: paymentId,
+            userId,
+            fixedExpenseId: expenseId,
+            monthKey,
+            amount: expense.amount,
+            paidAt,
+            voidedAt: null,
+          },
+        ])
+        appendLocalFinancialEvent({
+          userId,
+          eventType: 'fixed_bill_paid',
+          amount: expense.amount,
+          sourceEntityType: 'fixed_expense',
+          sourceEntityId: expenseId,
+          destinationEntityType: 'fixed_expense_payment',
+          destinationEntityId: paymentId,
+          requestId: commandKey,
+          occurredAt: paidAt,
+          metadata: { monthKey, title: expense.title },
+        })
+        return { success: true }
+      })
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Erro ao marcar conta como paga.',
+      }
+    }
+  }
+
+  const { error } = await executeRemoteFinancialCommand(
+    commandKey,
+    'pay_fixed_expense',
+    payload,
+  )
+  return error ? { success: false, error: error.message } : { success: true }
+}
+
+export async function unmarkFixedExpensePaid(
+  expenseId: string,
+  monthKey: string,
+  idempotencyKey?: string,
+): Promise<{ success: boolean; error?: string }> {
+  const userId = await getActiveUserId()
+  const commandKey = resolveIdempotencyKey(idempotencyKey)
+  const payload = { expense_id: expenseId, month_key: monthKey }
+
+  if (!supabase) {
+    try {
+      return await executeLocalFinancialCommand(userId, commandKey, 'unpay_fixed_expense', payload, () => {
+        const payments = readLocal<FixedExpensePayment>(LOCAL_FIXED_EXPENSE_PAYMENTS_KEY)
+        const current = payments.find(
+          (item) =>
+            item.userId === userId
+            && item.fixedExpenseId === expenseId
+            && item.monthKey === monthKey
+            && !item.voidedAt,
+        )
+        if (!current) {
+          throw new Error('Pagamento ativo não encontrado.')
+        }
+        const events = readLocal<FinancialEvent>(LOCAL_FINANCIAL_EVENTS_KEY)
+        const originEvent = events.find(
+          (event) =>
+            event.userId === userId
+            && event.eventType === 'fixed_bill_paid'
+            && event.destinationEntityType === 'fixed_expense_payment'
+            && event.destinationEntityId === current.id,
+        )
+        const voidedAt = new Date().toISOString()
+        writeLocal(
+          LOCAL_FIXED_EXPENSE_PAYMENTS_KEY,
+          payments.map((item) => (item.id === current.id ? { ...item, voidedAt } : item)),
+        )
+        appendLocalFinancialEvent({
+          userId,
+          eventType: 'operation_reversal',
+          amount: current.amount,
+          sourceEntityType: 'fixed_expense_payment',
+          sourceEntityId: current.id,
+          destinationEntityType: 'reversal',
+          requestId: commandKey,
+          occurredAt: voidedAt,
+          correctsEventId: originEvent?.id ?? null,
+          metadata: { monthKey, fixedExpenseId: expenseId },
+        })
+        return { success: true }
+      })
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Erro ao desfazer pagamento.',
+      }
+    }
+  }
+
+  const { error } = await executeRemoteFinancialCommand(
+    commandKey,
+    'unpay_fixed_expense',
+    payload,
+  )
+  return error ? { success: false, error: error.message } : { success: true }
+}
+
+export async function updateFixedExpenseDueDay(
+  expenseId: string,
+  dueDay: number | null,
+): Promise<{ success: boolean; error?: string }> {
+  const normalizedDueDay =
+    dueDay !== null && Number.isInteger(dueDay) && dueDay >= 1 && dueDay <= 31
+      ? dueDay
+      : null
+  const userId = await getActiveUserId()
+
+  if (!supabase) {
+    const expenses = readLocal<FixedExpense>(LOCAL_FIXED_EXPENSES_KEY)
+    writeLocal(
+      LOCAL_FIXED_EXPENSES_KEY,
+      expenses.map((item) =>
+        item.id === expenseId && item.userId === userId
+          ? { ...item, dueDay: normalizedDueDay }
+          : item,
+      ),
+    )
+    return { success: true }
+  }
+
+  const { error } = await supabase
+    .from('fixed_expenses')
+    .update({ due_day: normalizedDueDay })
+    .eq('id', expenseId)
+    .eq('user_id', userId)
+
+  return error ? { success: false, error: error.message } : { success: true }
 }

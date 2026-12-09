@@ -18,6 +18,12 @@ import {
 import { updateTransaction, deleteTransaction } from '../../services/financeService'
 import { triggerHaptic } from '../../utils/feedback'
 import { createIdempotencyKey } from '../../services/idempotency'
+import {
+  EXPENSE_SUBCATEGORY_OPTIONS,
+  SUBCATEGORY_META,
+  inferSpendingSubcategory,
+  type SpendingSubcategory,
+} from '../../domain/spendingSubcategory'
 import type { Transaction, BucketCategory } from '../../types/finance'
 
 interface EditTransactionModalProps {
@@ -66,6 +72,7 @@ export function EditTransactionModal({
   const [description, setDescription] = useState('')
   const [amountInput, setAmountInput] = useState('')
   const [category, setCategory] = useState<BucketCategory>('free')
+  const [subcategory, setSubcategory] = useState<SpendingSubcategory | null>(null)
 
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -77,6 +84,18 @@ export function EditTransactionModal({
       setDescription(transaction.description)
       setAmountInput(String(transaction.amount))
       setCategory(transaction.category)
+      const isIncomeEntry =
+        transaction.category === 'extra_income' || transaction.type === 'income'
+      setSubcategory(
+        isIncomeEntry
+          ? 'extra_income'
+          : (transaction.subcategory ??
+            inferSpendingSubcategory({
+              description: transaction.description,
+              category: transaction.category,
+              type: transaction.type,
+            })),
+      )
       setIsConfirmingDelete(false)
       correctionKeyRef.current = null
       reversalKeyRef.current = null
@@ -86,17 +105,23 @@ export function EditTransactionModal({
   if (!isOpen || !transaction) return null
 
   const amount = parseFloat(amountInput.replace(',', '.')) || 0
+  const isIncomeTransaction = category === 'extra_income' || transaction.type === 'income'
 
   async function handleSave() {
     if (!description.trim() || amount <= 0) return
     setIsSubmitting(true)
     correctionKeyRef.current ??= createIdempotencyKey()
 
-    const result = await updateTransaction(transaction!.id, {
-      amount,
-      description,
-      category,
-    }, correctionKeyRef.current)
+    const result = await updateTransaction(
+      transaction!.id,
+      {
+        amount,
+        description,
+        category,
+        subcategory: isIncomeTransaction ? 'extra_income' : subcategory,
+      },
+      correctionKeyRef.current,
+    )
 
     setIsSubmitting(false)
 
@@ -236,6 +261,37 @@ export function EditTransactionModal({
                   })}
                 </div>
               </div>
+
+              {/* Subcategoria (apenas para despesas/futuro) */}
+              {!isIncomeTransaction && (
+                <div>
+                  <label
+                    htmlFor="edit-tx-subcategory"
+                    className="block text-xs font-bold uppercase text-theme-muted mb-1.5 font-sans"
+                  >
+                    Subcategoria
+                  </label>
+                  <select
+                    id="edit-tx-subcategory"
+                    value={subcategory ?? 'other'}
+                    onChange={(e) => setSubcategory(e.target.value as SpendingSubcategory)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border text-xs font-semibold text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+                    style={{
+                      background: 'var(--color-surface-alt)',
+                      borderColor: 'var(--color-border)',
+                    }}
+                  >
+                    {EXPENSE_SUBCATEGORY_OPTIONS.map((slug) => {
+                      const meta = SUBCATEGORY_META[slug]
+                      return (
+                        <option key={slug} value={slug}>
+                          {meta.emoji} {meta.label}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </div>
+              )}
 
               {/* Actions */}
               <div className="flex gap-3 pt-2">

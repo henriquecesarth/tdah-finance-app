@@ -31,6 +31,10 @@ export function ZeroGuiltAdjustModal({
   if (!isOpen) return null
 
   const daysLeft = summary?.daysRemainingInMonth ?? 15
+  const recalculatedQuotaLabel = (summary?.dailyQuotaAvailable ?? 0).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  })
 
   // Option A: Borrow from Future Bucket (Savings)
   async function handleConfirmBorrow(e: React.FormEvent) {
@@ -153,7 +157,7 @@ export function ZeroGuiltAdjustModal({
                   Opção B — Recalcular Cota por Dia ({daysLeft}d restantes)
                 </p>
                 <p className="text-[11px] text-theme-secondary mt-0.5 leading-tight">
-                  Mantém o saldo atual e apenas distribui suavemente pelos dias que faltam.
+                  Mantém o saldo atual e redistribui em {recalculatedQuotaLabel}/dia pelos dias que faltam.
                 </p>
               </div>
             </button>

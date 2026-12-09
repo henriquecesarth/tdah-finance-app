@@ -29,7 +29,7 @@ export function BottomNav({
     badge?: number
   }> = [
     { id: 'home', label: 'Home', Icon: Sprout },
-    { id: 'history', label: 'Histórico', Icon: BookOpen },
+    { id: 'history', label: 'Extrato', Icon: BookOpen },
     {
       id: 'quarantine',
       label: 'Quarentena',

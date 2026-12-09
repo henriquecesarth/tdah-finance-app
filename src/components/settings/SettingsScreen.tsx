@@ -22,7 +22,9 @@ import {
   addFixedExpense,
   deleteFixedExpense,
   saveUserProfile,
+  updateFixedExpenseDueDay,
 } from '../../services/financeService'
+import { fromCents, sumMoney, toCents } from '../../domain/financialCore'
 import {
   isSoundEnabled,
   setSoundEnabled,
@@ -89,8 +91,11 @@ export function SettingsScreen({
   // ── Add fixed expense local state ──────────────────────────────────
   const [newExpenseTitle, setNewExpenseTitle] = useState('')
   const [newExpenseAmount, setNewExpenseAmount] = useState('')
+  const [newExpenseDueDay, setNewExpenseDueDay] = useState('')
   const [newExpenseCategory, setNewExpenseCategory] = useState<FixedExpense['category']>('other')
   const [isAddingExpense, setIsAddingExpense] = useState(false)
+  const [editingDueExpenseId, setEditingDueExpenseId] = useState<string | null>(null)
+  const [editingDueDayValue, setEditingDueDayValue] = useState('')
   const [isSubscriptionReviewOpen, setIsSubscriptionReviewOpen] = useState(false)
   const [isResetModalOpen, setIsResetModalOpen] = useState(false)
 
@@ -198,16 +203,32 @@ export function SettingsScreen({
     const amt = parseFloat(newExpenseAmount.replace(',', '.')) || 0
     if (amt <= 0) return
 
+    const rawDue = parseInt(newExpenseDueDay.trim(), 10)
+    const parsedDueDay =
+      Number.isInteger(rawDue) && rawDue >= 1 && rawDue <= 31 ? rawDue : null
+
     setIsAddingExpense(true)
-    const res = await addFixedExpense(newExpenseTitle, amt, null, newExpenseCategory)
+    const res = await addFixedExpense(newExpenseTitle, amt, parsedDueDay, newExpenseCategory)
     setIsAddingExpense(false)
 
     if (res.success) {
       setNewExpenseTitle('')
       setNewExpenseAmount('')
+      setNewExpenseDueDay('')
       setNewExpenseCategory('other')
       playSuccessChime()
       triggerHaptic(30)
+      onProfileUpdated()
+    }
+  }
+
+  async function handleSaveInlineDueDay(expenseId: string) {
+    const raw = parseInt(editingDueDayValue.trim(), 10)
+    const nextDueDay = Number.isInteger(raw) && raw >= 1 && raw <= 31 ? raw : null
+    const res = await updateFixedExpenseDueDay(expenseId, nextDueDay)
+    setEditingDueExpenseId(null)
+    if (res.success) {
+      triggerHaptic(25)
       onProfileUpdated()
     }
   }
@@ -502,7 +523,7 @@ export function SettingsScreen({
               Contas Fixas (Pote Sobrevivência)
             </h4>
             <span className="text-xs font-bold text-theme-primary">
-              Total: {formatCurrency(fixedExpenses.reduce((acc, curr) => acc + curr.amount, 0))}
+              Total: {formatCurrency(fromCents(sumMoney(fixedExpenses.map((e) => toCents(e.amount)))))}
             </span>
           </div>
 
@@ -513,22 +534,64 @@ export function SettingsScreen({
               {fixedExpenses.map((exp) => (
                 <div
                   key={exp.id}
-                  className="flex items-center justify-between p-3 rounded-xl bg-theme-surface-alt border border-theme-border"
+                  className="flex items-center justify-between gap-2 p-3 rounded-xl bg-theme-surface-alt border border-theme-border"
                 >
-                  <div>
-                    <p className="text-xs font-bold text-theme-primary">{exp.title}</p>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-theme-primary truncate">{exp.title}</p>
                     <p className="text-[11px] text-theme-secondary">
                       {formatCurrency(exp.amount)} / mês
+                      {exp.dueDay ? ` · Vence dia ${exp.dueDay}` : ' · Sem dia fixo'}
                     </p>
+                    {editingDueExpenseId === exp.id && (
+                      <div className="mt-2 flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min="1"
+                          max="31"
+                          placeholder="Dia (1-31)"
+                          value={editingDueDayValue}
+                          onChange={(e) => setEditingDueDayValue(e.target.value)}
+                          className="w-24 px-2 py-1 text-xs rounded-lg border border-theme-border bg-theme-bg text-theme-primary"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveInlineDueDay(exp.id)}
+                          className="px-2 py-1 rounded-lg bg-theme-sage text-white text-[11px] font-bold"
+                        >
+                          Salvar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingDueExpenseId(null)}
+                          className="px-2 py-1 rounded-lg border border-theme-border text-theme-secondary text-[11px] font-bold"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteExpense(exp.id)}
-                    className="p-1.5 text-theme-muted hover:text-theme-danger transition-colors rounded-lg hover:bg-theme-bg"
-                    title="Excluir conta fixa"
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {editingDueExpenseId !== exp.id && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingDueExpenseId(exp.id)
+                          setEditingDueDayValue(exp.dueDay ? String(exp.dueDay) : '')
+                        }}
+                        className="px-2 py-1 text-[10px] font-bold rounded-lg border border-theme-border text-theme-secondary hover:text-theme-primary hover:bg-theme-bg"
+                      >
+                        {exp.dueDay ? `Dia ${exp.dueDay}` : '+ Dia'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteExpense(exp.id)}
+                      className="p-1.5 text-theme-muted hover:text-theme-danger transition-colors rounded-lg hover:bg-theme-bg"
+                      title="Excluir conta fixa"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -543,7 +606,7 @@ export function SettingsScreen({
               onChange={(e) => setNewExpenseTitle(e.target.value)}
               className="w-full min-w-0 px-3 py-2.5 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
             />
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <select
                 value={newExpenseCategory}
                 onChange={(e) => setNewExpenseCategory(e.target.value as FixedExpense['category'])}
@@ -563,14 +626,27 @@ export function SettingsScreen({
                 onChange={(e) => setNewExpenseAmount(e.target.value)}
                 className="min-w-0 w-full px-3 py-2.5 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
               />
+            </div>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+              <input
+                type="number"
+                min="1"
+                max="31"
+                placeholder="Dia de vencimento (1–31, opcional)"
+                value={newExpenseDueDay}
+                onChange={(e) => setNewExpenseDueDay(e.target.value)}
+                aria-label="Dia de vencimento opcional"
+                className="min-w-0 w-full px-3 py-2.5 text-xs rounded-xl border border-theme-border bg-theme-bg text-theme-primary focus:outline-none focus:ring-2 focus:ring-theme-sage/40"
+              />
               <button
                 type="submit"
                 disabled={isAddingExpense || !newExpenseTitle.trim() || !newExpenseAmount}
-                className="px-3.5 py-2.5 rounded-xl bg-theme-sage text-white hover:opacity-90 disabled:opacity-50 transition-all flex items-center justify-center min-h-[40px] min-w-[40px]"
+                className="px-4 py-2.5 rounded-xl bg-theme-sage text-white hover:opacity-90 disabled:opacity-50 transition-all flex items-center justify-center gap-1 min-h-[40px] text-xs font-bold"
                 title="Adicionar conta fixa"
                 aria-label="Adicionar conta fixa"
               >
-                <Plus size={18} />
+                <Plus size={16} />
+                <span>Adicionar</span>
               </button>
             </div>
           </form>

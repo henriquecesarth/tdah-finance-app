@@ -103,7 +103,7 @@ export function AddIncomeModal({
           <div>
             <h3 className="font-bold text-lg text-theme-primary">Entrou R$ / Renda Extra 🌿</h3>
             <p className="text-xs text-theme-secondary">
-              Adicione qualquer valor avulso que recebeu hoje.
+              Soma somente ao mês atual, sem alterar sua renda fixa base dos próximos meses.
             </p>
           </div>
         </div>

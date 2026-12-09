@@ -68,6 +68,7 @@ interface CalculateSummaryParams {
   profile: UserProfile
   fixedExpenses: FixedExpense[]
   freeCategorySpentThisMonth: number
+  extraIncomeThisMonth?: number
   referenceDate?: Date
 }
 
@@ -78,11 +79,13 @@ export function calculateFinancialSummary({
   profile,
   fixedExpenses,
   freeCategorySpentThisMonth,
+  extraIncomeThisMonth = 0,
   referenceDate = new Date(),
 }: CalculateSummaryParams): CalculatedFinancialSummary {
   const core = calculateFinancialCore({
     incomeType: profile.incomeType,
     monthlyIncomeCents: toCents(profile.monthlyIncome),
+    extraIncomeCents: toCents(extraIncomeThisMonth),
     hourlyRateCents: toCents(profile.hourlyRate),
     monthlyHours: profile.monthlyHours ?? profile.workHoursPerMonth,
     survivalExpensesCents: fixedExpenses.map((item) => toCents(item.amount)),
@@ -94,6 +97,8 @@ export function calculateFinancialSummary({
   })
 
   return {
+    baseMonthlyIncome: fromCents(core.baseMonthlyIncomeCents),
+    extraIncomeThisMonth: fromCents(core.extraIncomeCents),
     monthlyIncome: fromCents(core.monthlyIncomeCents),
     totalFixedExpenses: fromCents(core.survivalCents),
     savingsGoalAmount: fromCents(core.futureCents),
